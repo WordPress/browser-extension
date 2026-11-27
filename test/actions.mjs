@@ -916,5 +916,42 @@ console.log('\n[50] a resolved nonce is tagged with its source origin across a t
 		'the nonce carries its source origin so a navigated receiver can reject it');
 }
 
+console.log('\n[53] random-post — ?random=1 off the install base, current tab or a new one (#129)');
+{
+	const run = async (args) => {
+		const calls = [];
+		let closed = 0;
+		const chrome = {
+			tabs: {
+				update: async ({ url }) => { calls.push({ via: 'update', url }); },
+				create: async ({ url }) => { calls.push({ via: 'create', url }); },
+			},
+			runtime: { sendMessage: async () => {} },
+		};
+		const loader = new Function('chrome', 'window', 'navigator', `${actionsSrc}\nreturn { runAction, randomPostUrl };`);
+		const { runAction, randomPostUrl } = loader(chrome, { close: () => { closed++; }, WPRest: null }, { vendor: '' });
+		await runAction('random-post', args);
+		return { calls, closed, randomPostUrl };
+	};
+
+	let r = await run({ origin: 'https://example.com', url: 'https://example.com/about/' });
+	assert(r.calls.length === 1 && r.calls[0].url === 'https://example.com/?random=1',
+		'root install: navigates to /?random=1');
+	assert(r.calls[0].via === 'update' && r.closed === 1, 'plain click reuses the current tab and closes the popup');
+
+	r = await run({
+		origin: 'https://www.example.com',
+		baseUrl: 'https://www.example.com/en-us/research',
+		url: 'https://www.example.com/en-us/research/about/',
+		newTab: true,
+	});
+	assert(r.calls[0].url === 'https://www.example.com/en-us/research/?random=1',
+		'subdirectory install: the target carries the full install base');
+	assert(r.calls[0].via === 'create', 'new-tab intent opens a new tab');
+
+	assert(r.randomPostUrl('https://example.com/blog') === 'https://example.com/blog/?random=1',
+		'randomPostUrl (the Copy URL value) matches the navigation target');
+}
+
 console.log(`\n${failures === 0 ? 'Popup action tests passed.' : failures + ' failure(s).'}`);
 process.exit(failures === 0 ? 0 : 1);

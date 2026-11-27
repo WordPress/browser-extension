@@ -151,6 +151,10 @@
     "message": "Log In, Return to Page",
     "description": "Button label to log in and return to the current page"
   },
+  "random_post": {
+    "message": "Random Post",
+    "description": "Button label to open a randomly selected post on the WordPress site (WordPress 7.2+ random content redirect)"
+  },
   "show_admin_bar": {
     "message": "Show Admin Bar",
     "description": "Toggle label to show/hide the WordPress admin bar"

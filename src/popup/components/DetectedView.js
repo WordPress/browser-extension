@@ -6,6 +6,7 @@ import {
 	dashboard,
 	key,
 	keyboardReturn,
+	shuffle,
 } from '@wordpress/icons';
 import { Header } from './Header';
 import { ActionRow } from './ActionRow';
@@ -15,10 +16,10 @@ import { NewContent } from './NewContent';
 import { SiteInfoPanel } from './SiteInfoPanel';
 import { usePrefs } from '../hooks/usePrefs';
 import { useCurrentUser } from '../hooks/useCurrentUser';
-import { runAction, applyAdminBarPref, requestRestEditUrl, requestTemplateEditUrl } from '../lib/actions';
+import { runAction, applyAdminBarPref, requestRestEditUrl, requestTemplateEditUrl, randomPostUrl } from '../lib/actions';
 import { editLabel, editDisabledLabel, postTypeLabel } from '../lib/labels';
 
-export function DetectedView({ result, host }) {
+export function DetectedView({ result, host, randomSupported = false }) {
 	const { detection, origin, url } = result;
 	const ctx = detection.context || {};
 	// Path-aware install base — carries any subdirectory prefix so every
@@ -74,10 +75,10 @@ export function DetectedView({ result, host }) {
 					isWpAdmin ? (
 						<WpAdminActions ctx={ctx} origin={origin} baseUrl={baseUrl} url={url} user={user} />
 					) : (
-						<FrontendLoggedInActions ctx={ctx} origin={origin} baseUrl={baseUrl} url={url} user={user} />
+						<FrontendLoggedInActions ctx={ctx} origin={origin} baseUrl={baseUrl} url={url} user={user} randomSupported={randomSupported} />
 					)
 				) : (
-					<LoggedOutActions origin={origin} baseUrl={baseUrl} url={url} />
+					<LoggedOutActions origin={origin} baseUrl={baseUrl} url={url} randomSupported={randomSupported} />
 				)}
 			</Section>
 			{isLoggedIn && ctx.newContentItems?.length > 0 && (
@@ -214,7 +215,7 @@ function useEditShortcutHint() {
 	return hint;
 }
 
-function FrontendLoggedInActions({ ctx, origin, baseUrl, url, user }) {
+function FrontendLoggedInActions({ ctx, origin, baseUrl, url, user, randomSupported }) {
 	const [prefs, savePref, prefsReady] = usePrefs(origin);
 	const { editUrl, resolving, isBlockTheme } = useEditUrlResolution(ctx, origin);
 	const adminEnabled = useAdminEnabled(ctx, user);
@@ -259,12 +260,13 @@ function FrontendLoggedInActions({ ctx, origin, baseUrl, url, user }) {
 				onClick={() => runAction('admin', { origin, baseUrl, url })}
 				onNewTab={() => runAction('admin', { origin, baseUrl, url, newTab: true })}
 			/>
+			{randomSupported && <RandomPostRow origin={origin} baseUrl={baseUrl} url={url} />}
 			<AdminBarSection ctx={ctx} origin={origin} baseUrl={baseUrl} prefs={prefs} prefsReady={prefsReady} onToggle={toggleAdminBar} />
 		</>
 	);
 }
 
-function LoggedOutActions({ origin, baseUrl, url }) {
+function LoggedOutActions({ origin, baseUrl, url, randomSupported }) {
 	return (
 		<>
 			<ActionRow
@@ -279,7 +281,26 @@ function LoggedOutActions({ origin, baseUrl, url }) {
 				onClick={() => runAction('login-return', { origin, baseUrl, url })}
 				onNewTab={() => runAction('login-return', { origin, baseUrl, url, newTab: true })}
 			/>
+			{randomSupported && <RandomPostRow origin={origin} baseUrl={baseUrl} url={url} />}
 		</>
+	);
+}
+
+// WordPress 7.2+ random content redirect (#129). Front-end only, for readers
+// and editors alike: it is a way to explore a site's archive, not an admin
+// shortcut. Shown only once the background's probe confirmed the site
+// redirects `?random=1`, so it never lands on a plain home page. Copy URL
+// hands out the `?random=1` link itself, which stays random for whoever
+// opens it.
+function RandomPostRow({ origin, baseUrl, url }) {
+	return (
+		<ActionRow
+			icon={shuffle}
+			label={chrome.i18n.getMessage('random_post') /* "Random Post" */}
+			onClick={() => runAction('random-post', { origin, baseUrl, url })}
+			onNewTab={() => runAction('random-post', { origin, baseUrl, url, newTab: true })}
+			copyUrl={randomPostUrl(baseUrl || origin)}
+		/>
 	);
 }
 

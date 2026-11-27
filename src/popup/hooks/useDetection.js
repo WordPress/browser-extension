@@ -222,7 +222,10 @@ export function useDetection() {
 				// blocking this render — kicked off in the background instead so
 				// the popup appears instantly.
 				const host = cached?.host || null;
-				setState({ status: 'detected', result, host });
+				// Only a positive probe shows Random Post; unknown (null) and
+				// unsupported both hide it (#129).
+				const randomSupported = cached?.randomSupported === true;
+				setState({ status: 'detected', result, host, randomSupported });
 
 				// Body class says logged-out but cookie says logged-in: the page
 				// is BFCache-restored or page-cached HTML from a logged-out
@@ -269,6 +272,7 @@ export function useDetection() {
 									detection: { ...result.detection, context: { ...lc } },
 								},
 								host,
+								randomSupported,
 							});
 						} else if (fc) {
 							// Merge fresh fields in, then setState a deep-cloned context:
@@ -295,6 +299,7 @@ export function useDetection() {
 									detection: { ...result.detection, context: { ...lc } },
 								},
 								host,
+								randomSupported,
 							});
 						}
 					} catch (_) { /* fresh fetch failed; partial state retained */ }

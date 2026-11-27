@@ -606,7 +606,24 @@ async function handleDetection(msg, sender) {
     lastSeen: now,
     host,
     hostCheckedAt,
+    // Random content redirect support (WordPress 7.2+, #129): true / false
+    // from the last probe, null until one succeeds.
+    randomSupported: existing?.randomSupported ?? null,
+    randomCheckedAt: existing?.randomCheckedAt || null,
   };
+
+  // Random content support is re-probed on the detection refresh clock, so a
+  // site that upgrades to 7.2 (or turns the feature off) shows within a week
+  // without a probe per page load. Started before the host probe is awaited
+  // so the two requests overlap rather than queue. A failed probe (null, or
+  // the content script gone) leaves the cached answer and its clock as they
+  // were, so it retries on the next load.
+  const needsRandomCheck = entry.isWordPress &&
+    (!entry.randomCheckedAt || (now - entry.randomCheckedAt) > REFRESH_INTERVAL);
+  const randomProbe = needsRandomCheck
+    ? chrome.tabs.sendMessage(sender.tab.id, { type: 'RESOLVE_RANDOM_SUPPORT' })
+      .catch(() => null)
+    : null;
 
   // If WordPress and the host badge is due, ask the content script to
   // inspect response headers: a cached host on the refresh clock, a missing
@@ -626,6 +643,14 @@ async function handleDetection(msg, sender) {
       entry.host = res?.host || null;
       entry.hostCheckedAt = now;
     } catch (_) { /* content script gone */ }
+  }
+
+  if (randomProbe) {
+    const res = await randomProbe;
+    if (typeof res?.supported === 'boolean') {
+      entry.randomSupported = res.supported;
+      entry.randomCheckedAt = now;
+    }
   }
 
   await putEntry(origin, entry);

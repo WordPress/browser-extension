@@ -898,6 +898,69 @@ async function main() {
       'probe failure: cached badge and clock left as they were');
   }
 
+  // --- 52. Random content support probe (#129) ----------------------------
+  {
+    console.log('\n[52] random post: support is probed on the weekly refresh clock; a failed probe keeps the cache (#129)');
+    const DAY = 24 * 60 * 60 * 1000;
+    const ORIGIN = 'https://r.example';
+    const KEY = `wp_cache_${ORIGIN}`;
+    const now = Date.now();
+    // The host clock is fresh in every seed so only the random probe is due.
+    const seed = (randomSupported, randomCheckedAt, extra = {}) => ({
+      origin: ORIGIN, isWordPress: true, confidence: 100, signals: ['rest-api-link'],
+      isLoggedIn: false, checkedAt: now, lastSeen: now, host: 'kinsta', hostCheckedAt: now,
+      randomSupported, randomCheckedAt, ...extra,
+    });
+    const load = async (entry, probe, isWordPress = true) => {
+      const probes = [];
+      const storage = makeStorage(entry ? { [KEY]: entry } : {});
+      const { send } = loadBackground(storage, {
+        sendMessage: async (_tabId, msg) => {
+          if (msg?.type !== 'RESOLVE_RANDOM_SUPPORT') return {};
+          probes.push(msg.type);
+          return probe();
+        },
+      });
+      await send({
+        type: 'WP_DETECTION',
+        detection: { isWordPress, confidence: isWordPress ? 100 : 0, signals: [], context: { isLoggedIn: false } },
+        hostFromDOM: null,
+      }, { url: `${ORIGIN}/page`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}/page` } });
+      await settle();
+      return { probed: probes.length, stored: storage.read(KEY) };
+    };
+
+    // First visit: never checked, so the probe runs and its answer is stored.
+    let r = await load(null, async () => ({ supported: true }));
+    assert(r.probed === 1 && r.stored.randomSupported === true, 'first visit: probe runs and stores support');
+    assert(r.stored.randomCheckedAt >= now, 'first visit: clock starts');
+
+    // Inside the refresh interval: no probe per page load, answer kept.
+    r = await load(seed(true, now - 1 * DAY), async () => ({ supported: false }));
+    assert(r.probed === 0 && r.stored.randomSupported === true, 'fresh answer: no probe, support kept');
+
+    // Past the refresh interval: re-probed, and a negative answer replaces a
+    // positive one (the site turned the feature off).
+    r = await load(seed(true, now - 8 * DAY), async () => ({ supported: false }));
+    assert(r.probed === 1 && r.stored.randomSupported === false, 'stale answer: re-probed, latest answer wins');
+
+    // An unsupported site is retried on the same clock, so a 7.2 upgrade shows.
+    r = await load(seed(false, now - 8 * DAY), async () => ({ supported: true }));
+    assert(r.probed === 1 && r.stored.randomSupported === true, 'stale unsupported: re-probed, an upgrade shows');
+
+    // A failed probe (null) or a gone content script leaves answer and clock.
+    r = await load(seed(true, now - 8 * DAY), async () => ({ supported: null }));
+    assert(r.probed === 1 && r.stored.randomSupported === true && r.stored.randomCheckedAt === now - 8 * DAY,
+      'null probe: cached answer and clock left as they were');
+    r = await load(seed(true, now - 8 * DAY), async () => { throw new Error('no receiver'); });
+    assert(r.probed === 1 && r.stored.randomSupported === true && r.stored.randomCheckedAt === now - 8 * DAY,
+      'probe failure: cached answer and clock left as they were');
+
+    // Not WordPress: never probed.
+    r = await load(null, async () => ({ supported: true }), false);
+    assert(r.probed === 0, 'not WordPress: no probe');
+  }
+
   console.log(`\n${failures === 0 ? 'Background storage tests passed.' : failures + ' failure(s).'}`);
   process.exit(failures === 0 ? 0 : 1);
 }

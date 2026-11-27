@@ -60,6 +60,14 @@ function isSameOriginResponse(resUrl, expectedOrigin) {
 	}
 }
 
+// WordPress 7.2+ random content redirect (#129). The `random` query var
+// rather than the /random/ path: it works on every permalink structure,
+// plain included, and doesn't depend on the base, which is translatable and
+// configurable on the Permalinks screen.
+export function randomPostUrl(base) {
+	return `${base}/?random=1`;
+}
+
 export async function runAction(action, { origin, baseUrl, url, editUrl, viewUrl, logoutUrl, visitUrl, newTab = false }) {
 	// Path-aware install base for synthesized links (carries any subdirectory
 	// prefix — issue #33). Callers that predate it pass only `origin`; fall
@@ -98,6 +106,9 @@ export async function runAction(action, { origin, baseUrl, url, editUrl, viewUrl
 			break;
 		case 'login-return':
 			target = `${base}/wp-login.php?redirect_to=${encodeURIComponent(url)}`;
+			break;
+		case 'random-post':
+			target = randomPostUrl(base);
 			break;
 		// Prefer the admin bar's logout link — it carries the `_wpnonce` that
 		// makes WP skip its "are you sure?" confirmation. (We do our own
