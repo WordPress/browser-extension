@@ -192,6 +192,51 @@ async function main() {
       'unrelated body classes untouched');
   }
 
+  // --- 58. The margin reset outranks core's bump on specificity (#127) -----
+  {
+    console.log('\n[58] hide CSS outranks core\'s admin bar bump on specificity, not source order (#127)');
+    // Core prints `html { margin-top: 32px !important }` inline in <head>
+    // (46px under 782px). early.js appends its style to <html> at
+    // document_start, which can land before that rule in document order. At
+    // equal specificity the later rule wins and the bar's gap stays.
+    //
+    // jsdom does not rank rules by specificity, so a computed style proves
+    // nothing here. The test reads the injected sheet's own rules instead and
+    // holds the margin resets to a short list of selector forms. Each form is
+    // the root element plus at least one pseudo-class or class, so each beats
+    // core's `html` whatever the order. The list is exact on purpose: a
+    // selector that only starts with html (`html body.admin-bar` targets the
+    // body) or that matches the root without adding specificity
+    // (`html:where(:root)`) is not on it.
+    const page = makePage(WP_LOGGED_IN_PAGE, {
+      storageData: {
+        'wp_cache_https://example.com': { isWordPress: true },
+        wp_preferences_v1: { 'https://example.com': { adminBarHidden: true } },
+      },
+    });
+    page.runEarly();
+    await settle();
+    const sheet = page.styleEl()?.sheet;
+    const resets = [...(sheet?.cssRules || [])]
+      .filter((rule) => rule.style && rule.style.getPropertyValue('margin-top') !== '')
+      .flatMap((rule) => rule.selectorText.split(',').map((selector) => ({
+        selector: selector.trim().replace(/\s+/g, ' '),
+        value: rule.style.getPropertyValue('margin-top').trim(),
+        priority: rule.style.getPropertyPriority('margin-top'),
+      })));
+    const ROOT_FORMS = new Set(['html:root', 'html:root.admin-bar', 'html:root.wp-toolbar']);
+    const zeroImportant = (reset) => /^0(px)?$/.test(reset.value) && reset.priority === 'important';
+
+    // The page's <html> may carry neither class, so one reset must apply
+    // with no class at all.
+    assert(resets.some((reset) => reset.selector === 'html:root' && zeroImportant(reset)),
+      'an unconditional html:root rule resets margin-top to 0 !important');
+    const unexpected = resets.filter((reset) => !ROOT_FORMS.has(reset.selector)).map((reset) => reset.selector);
+    assert(unexpected.length === 0,
+      `every margin reset uses a known root selector form (unexpected: ${unexpected.join(' | ') || 'none'})`);
+    assert(resets.length > 0 && resets.every(zeroImportant), 'every margin reset is zero and !important');
+  }
+
   // --- 38. Early login hint fires only on a cached-logged-in mismatch ------
   {
     console.log('\n[38] early.js login hint (#59)');
