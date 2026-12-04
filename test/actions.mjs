@@ -928,8 +928,12 @@ console.log('\n[53] random-post — ?random=1 off the install base, current tab 
 			},
 			runtime: { sendMessage: async () => {} },
 		};
+		const libCtx53 = {};
+		new Function('globalThis', readFileSync(join(__dirname, '..', 'lib', 'my-sites.js'), 'utf8'))(libCtx53);
 		const loader = new Function('chrome', 'window', 'navigator', `${actionsSrc}\nreturn { runAction, randomPostUrl };`);
-		const { runAction, randomPostUrl } = loader(chrome, { close: () => { closed++; }, WPRest: null }, { vendor: '' });
+		const { runAction, randomPostUrl } = loader(
+			chrome, { close: () => { closed++; }, WPRest: null, WPMySites: libCtx53.WPMySites }, { vendor: '' },
+		);
 		await runAction('random-post', args);
 		return { calls, closed, randomPostUrl };
 	};
@@ -951,6 +955,19 @@ console.log('\n[53] random-post — ?random=1 off the install base, current tab 
 
 	assert(r.randomPostUrl('https://example.com/blog') === 'https://example.com/blog/?random=1',
 		'randomPostUrl builds the same target from an install base');
+
+	// The row looks its answer up under the canonical base (see [55]), so the
+	// click must open that same base. A base spelled with a trailing slash
+	// opens /news/?random=1, never /news//?random=1, in both click paths.
+	r = await run({ origin: 'https://example.org', baseUrl: 'https://example.org/news/', url: 'https://example.org/news/hello/' });
+	assert(r.calls[0].via === 'update' && r.calls[0].url === 'https://example.org/news/?random=1',
+		'trailing-slash base, current tab: opens the canonical base');
+	r = await run({ origin: 'https://example.org', baseUrl: 'https://example.org/news/', url: 'https://example.org/news/hello/', newTab: true });
+	assert(r.calls[0].via === 'create' && r.calls[0].url === 'https://example.org/news/?random=1',
+		'trailing-slash base, new tab: opens the canonical base');
+	// A base that is not on the page's origin is never a link target.
+	r = await run({ origin: 'https://example.org', baseUrl: 'https://elsewhere.example/news', url: 'https://example.org/' });
+	assert(r.calls[0].url === 'https://example.org/?random=1', 'cross-origin base: the link stays on the page\'s origin');
 }
 
 console.log('\n[55] random-post — the row needs this install\'s support, loaded prefs, and the options-page setting (#129)');

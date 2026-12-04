@@ -168,6 +168,15 @@ function loadBackground(storage, overrides = {}) {
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
 async function main() {
+  // A test that awaits a handler which never finishes leaves the event loop
+  // empty, and node then exits 0 in the middle of the suite, which reads as a
+  // pass. This timer keeps the loop alive so a stall fails loudly instead.
+  // The normal path ends in process.exit below and never reaches it.
+  setTimeout(() => {
+    console.error('  FAIL: suite stalled (a test is waiting on something that never resolves)');
+    process.exit(1);
+  }, 60000);
+
   // --- 34. Concurrent My Sites curation edits both persist ----------------
   {
     console.log('\n[34] concurrent renames of two sites both persist');
@@ -1096,31 +1105,76 @@ async function main() {
     const ROOT = ORIGIN;
     const NEWS = `${ORIGIN}/news`;
     const now = Date.now();
-    // One background over one store. Like wordpress.org, only the install
-    // under /news redirects; the root install does not. `delay` holds each
-    // probe open so two detections can overlap.
+    const CORE = `${ORIGIN}/core`;
+    // One background over one store. Like wordpress.org, the installs under
+    // /news and /core redirect and the root install does not. `delay` holds
+    // each probe open so two detections can overlap.
+    //
+    // Controls for ordering handlers by hand:
+    //   holdNextHostLookup()  the next host-header lookup waits for release()
+    //   holdNextRead()        the next read of this origin's entry returns its
+    //                         snapshot only after release(), so a handler sits
+    //                         between its read and its write
+    //   script(fn)            scripted answers for the next probes, in order
     const open = (entry, { delay = 0 } = {}) => {
       const probed = [];
+      const scripted = [];
+      let hostGate = null;
+      let readGate = null;
+      const gate = () => {
+        let release;
+        const held = new Promise((r) => { release = r; });
+        return { held, release };
+      };
       const storage = makeStorage(entry ? { [KEY]: entry } : {});
+      const realGet = storage.local.get;
+      storage.local.get = async (key) => {
+        const result = await realGet(key);
+        if (key === KEY && readGate) {
+          const held = readGate;
+          readGate = null;
+          await held;
+        }
+        return result;
+      };
       const { send } = loadBackground(storage, {
         sendMessage: async (_tabId, msg) => {
+          if (msg?.type === 'RESOLVE_HOST_HEADERS' && hostGate) {
+            const held = hostGate;
+            hostGate = null;
+            await held;
+            return {};
+          }
           if (msg?.type !== 'RESOLVE_RANDOM_SUPPORT') return {};
           probed.push(msg.base);
+          if (scripted.length) return scripted.shift()(msg.base);
           if (delay) await new Promise((r) => setTimeout(r, delay));
-          return { supported: msg.base === NEWS };
+          return { supported: msg.base === NEWS || msg.base === CORE };
         },
       });
+      const sender = (path) => ({ url: `${ORIGIN}${path}`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}${path}` } });
       const detect = async (baseUrl, path = '/') => {
         await send({
           type: 'WP_DETECTION',
           detection: { isWordPress: true, confidence: 100, signals: [], context: { isLoggedIn: false, baseUrl } },
           hostFromDOM: null,
-        }, { url: `${ORIGIN}${path}`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}${path}` } });
+        }, sender(path));
         await settle();
         return storage.read(KEY)?.randomByBase || {};
       };
-      return { detect, probed, read: () => storage.read(KEY)?.randomByBase || {} };
+      return {
+        detect, send, sender, probed,
+        read: () => storage.read(KEY)?.randomByBase || {},
+        holdNextHostLookup: () => { const g = gate(); hostGate = g.held; return g.release; },
+        holdNextRead: () => { const g = gate(); readGate = g.held; return g.release; },
+        script: (fn) => scripted.push(fn),
+      };
     };
+    const seeded = (extra) => ({
+      origin: ORIGIN, isWordPress: true, confidence: 100, signals: ['rest-api-link'],
+      isLoggedIn: false, checkedAt: now, lastSeen: now, host: 'kinsta', hostCheckedAt: now,
+      randomByBase: {}, ...extra,
+    });
 
     // Root first, then /news: each install is probed and keeps its own answer.
     let site = open(null);
@@ -1181,6 +1235,71 @@ async function main() {
     assert(site.probed.length === 2, 'overlapping loads: each install is probed once');
     assert(map[ROOT]?.supported === false && map[NEWS]?.supported === true,
       'overlapping loads: neither answer overwrites the other');
+
+    // A load with no probe of its own that finishes late. The root's answer
+    // is fresh, so its handler only waits on a host-header lookup. /news and
+    // /core finish their probes meanwhile. The root handler read the entry
+    // before either answer existed and must not erase them when it writes.
+    site = open(seeded({ host: null, hostCheckedAt: null, randomByBase: { [ROOT]: { supported: false, checkedAt: now } } }));
+    // A held handler never answers its message, so it is started without
+    // awaiting and joined after the release.
+    const pause = () => new Promise((r) => setTimeout(r, 40));
+    let release = site.holdNextHostLookup();
+    const rootLoad = site.detect(ROOT);
+    await pause();
+    await site.detect(NEWS, '/news/');
+    await site.detect(CORE, '/core/');
+    assert(site.read()[NEWS]?.supported === true && site.read()[CORE]?.supported === true,
+      'slow root load: the other installs store their answers meanwhile');
+    release();
+    await rootLoad;
+    map = site.read();
+    assert(map[NEWS]?.supported === true && map[CORE]?.supported === true && map[ROOT]?.supported === false,
+      'slow root load: its late write keeps the answers stored in the meantime');
+
+    // The other writers of this entry get the same treatment. Each one is
+    // suspended between its read and its write while /news stores an answer.
+    site = open(seeded({ isLoggedIn: true }));
+    release = site.holdNextRead();
+    site.send({ type: 'WP_LOGIN_HINT', loggedIn: false }, site.sender('/'));
+    let newsLoad = site.detect(NEWS, '/news/');
+    await pause();
+    release();
+    await newsLoad;
+    await settle();
+    assert(site.read()[NEWS]?.supported === true, 'login hint overlapping a probe: the answer survives the hint\'s write');
+
+    site = open(seeded({}));
+    release = site.holdNextRead();
+    site.send({ type: 'POPUP_DETECTION_RESOLVED', origin: ORIGIN, isWordPress: true, isLoggedIn: false }, POPUP_SENDER);
+    newsLoad = site.detect(NEWS, '/news/');
+    await pause();
+    release();
+    await newsLoad;
+    await settle();
+    assert(site.read()[NEWS]?.supported === true, 'popup resolution overlapping a probe: the answer survives its write');
+
+    // Two probes of one base finishing in reverse order. The older handler's
+    // probe is slow and says no; the newer one says yes and finishes first.
+    // The older answer must not replace the newer one, or a stale "no" would
+    // stay cached for a week.
+    site = open(null);
+    let releaseOlder;
+    site.script(async () => {
+      await new Promise((r) => { releaseOlder = r; });
+      return { supported: false };
+    });
+    site.script(async () => ({ supported: true }));
+    const olderLoad = site.detect(NEWS, '/news/');
+    await pause();
+    await site.detect(NEWS, '/news/hello/');
+    const newer = site.read()[NEWS];
+    assert(site.probed.length === 2 && newer?.supported === true, 'reverse completion: the newer probe is stored first');
+    releaseOlder();
+    await olderLoad;
+    const after = site.read()[NEWS];
+    assert(after?.supported === true && after.checkedAt === newer.checkedAt,
+      'reverse completion: the older probe finishing last does not replace the newer answer');
   }
 
   console.log(`\n${failures === 0 ? 'Background storage tests passed.' : failures + ' failure(s).'}`);

@@ -82,8 +82,16 @@ export function randomPostUrl(base) {
 // never flash in.
 export function showRandomPost(randomByBase, origin, baseUrl, prefs, prefsReady) {
 	if (!prefsReady || prefs?.randomPostEnabled === false) return false;
-	const base = window.WPMySites?.sanitizeBaseUrl(baseUrl, origin) || origin;
-	return randomByBase?.[base]?.supported === true;
+	return randomByBase?.[randomPostBase(origin, baseUrl)]?.supported === true;
+}
+
+// The install base the Random Post row belongs to, in the canonical form the
+// background files its answers under (same origin, http(s), no trailing
+// slash), falling back to the origin. The lookup above and the link in
+// runAction both go through here, so a click opens exactly the base whose
+// answer the row was shown for.
+export function randomPostBase(origin, baseUrl) {
+	return window.WPMySites?.sanitizeBaseUrl(baseUrl, origin) || origin;
 }
 
 export async function runAction(action, { origin, baseUrl, url, editUrl, viewUrl, logoutUrl, visitUrl, newTab = false }) {
@@ -126,7 +134,7 @@ export async function runAction(action, { origin, baseUrl, url, editUrl, viewUrl
 			target = `${base}/wp-login.php?redirect_to=${encodeURIComponent(url)}`;
 			break;
 		case 'random-post':
-			target = randomPostUrl(base);
+			target = randomPostUrl(randomPostBase(origin, baseUrl));
 			break;
 		// Prefer the admin bar's logout link — it carries the `_wpnonce` that
 		// makes WP skip its "are you sure?" confirmation. (We do our own

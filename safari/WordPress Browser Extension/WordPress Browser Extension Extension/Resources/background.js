@@ -62,6 +62,24 @@ async function putEntry(origin, entry) {
   await chrome.storage.local.set({ [cacheKey(origin)]: entry });
 }
 
+// Every handler that replaces an origin's entry writes through here. A
+// handler reads the entry, may wait on the network (host and Random Post
+// probes), then writes the whole entry back. Several tabs on one origin run
+// that sequence at once, so a late writer would otherwise erase what the
+// others stored in the meantime, in particular their installs' Random Post
+// answers. `mutate` receives the entry as stored at write time and returns
+// the entry to store, or a falsy value to write nothing. The read and the
+// write run together on the storage write queue, so two writers cannot
+// interleave. Network work stays outside: callers finish it first.
+function updateEntry(origin, mutate) {
+  return enqueueStorageWrite(async () => {
+    const next = mutate(await getEntry(origin));
+    if (!next) return null;
+    await putEntry(origin, next);
+    return next;
+  });
+}
+
 // Reads every per-origin entry as { origin: entry }. Cold paths only (startup
 // repaint, purge) — never per page load.
 async function getAllEntries() {
@@ -277,7 +295,13 @@ function randomBaseFor(origin, baseUrl) {
 // Returns the map with one answer added. Capped, newest first to stay: a page
 // that reports a different base on every load cannot grow the entry forever.
 function withRandomAnswer(map, base, answer) {
-  const next = { ...(map && typeof map === 'object' ? map : {}), [base]: answer };
+  const current = map && typeof map === 'object' ? map : {};
+  // Two probes of one base can finish out of order. `checkedAt` is when a
+  // handler started, so the later one is the fresher look at the site: an
+  // older answer never replaces it, or a stale "no" could sit in the cache
+  // for a week.
+  if (current[base] && current[base].checkedAt > answer.checkedAt) return current;
+  const next = { ...current, [base]: answer };
   const bases = Object.keys(next);
   if (bases.length <= MAX_RANDOM_BASES) return next;
   bases.sort((a, b) => (next[b]?.checkedAt || 0) - (next[a]?.checkedAt || 0));
@@ -445,10 +469,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const origin = originFromSender(sender);
     if (!origin) return;
     (async () => {
-      const entry = await getEntry(origin);
-      if (!entry || !entry.isLoggedIn) return;
-      entry.isLoggedIn = false;
-      await putEntry(origin, entry);
+      const entry = await updateEntry(origin, (latest) => (
+        latest && latest.isLoggedIn ? { ...latest, isLoggedIn: false } : null
+      ));
+      if (!entry) return;
       await updateToolbar(sender.tab.id, !!entry.isWordPress, { isLoggedIn: false });
     })().catch(() => {});
     return;
@@ -585,12 +609,9 @@ async function handlePopupResolution(msg) {
     baseUrlEvidence, siteIconUrl, pathname,
   } = msg;
   if (!origin) return;
-  const existing = await getEntry(origin);
-  if (existing) {
-    existing.isLoggedIn = !!isLoggedIn;
-    existing.lastSeen = Date.now();
-    await putEntry(origin, existing);
-  }
+  await updateEntry(origin, (latest) => (
+    latest ? { ...latest, isLoggedIn: !!isLoggedIn, lastSeen: Date.now() } : null
+  ));
   if (tabId) await updateToolbar(tabId, !!isWordPress, { isLoggedIn });
 
   // Catches cookie-API logins the page DOM missed (logged-out HTML).
@@ -703,21 +724,17 @@ async function handleDetection(msg, sender) {
     }
   }
 
-  if (randomAnswered) {
-    // Another tab on this origin may have stored its own install's answer
-    // while this probe was in flight (two installs opened together). Add
-    // this answer to the map as stored now, not as read at the start, and do
-    // it on the write queue so two such writes cannot interleave.
-    await enqueueStorageWrite(async () => {
-      const latest = await getEntry(origin);
-      entry.randomByBase = withRandomAnswer(
-        latest?.randomByBase || entry.randomByBase, randomBase, randomAnswered,
-      );
-      await putEntry(origin, entry);
-    });
-  } else {
-    await putEntry(origin, entry);
-  }
+  // Other tabs on this origin may have stored their installs' answers while
+  // this handler waited on its probes. The Random Post map is therefore taken
+  // as stored at write time, never as read at the start, with this handler's
+  // own answer added when it has one. See updateEntry.
+  await updateEntry(origin, (latest) => {
+    const stored = latest?.randomByBase || {};
+    entry.randomByBase = randomAnswered
+      ? withRandomAnswer(stored, randomBase, randomAnswered)
+      : stored;
+    return entry;
+  });
   await updateToolbar(sender.tab.id, entry.isWordPress, detection.context);
 
   // Add to "My Sites" on a logged-in WordPress install, keyed by the
