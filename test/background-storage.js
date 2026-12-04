@@ -1019,6 +1019,69 @@ async function main() {
     assert(r.probed === 1, 'setting never touched: on by default, probe runs');
     r = await load(null, staleEntry);
     assert(r.probed === 1 && r.stored.randomCheckedAt >= now, 'no stored preferences: on by default, due re-check runs');
+
+    // When the setting is read, and what a failed read does. Reads of the
+    // preferences key are counted, and one of them can be made to reject.
+    // Nothing else in the detection flow reads that key, so the count is the
+    // number of times the setting was consulted. The probe answers false, so
+    // a completed retry is visible in the stored answer as well as the clock.
+    const open = (entry) => {
+      const probes = [];
+      let prefReads = 0;
+      let failNextPrefRead = false;
+      const storage = makeStorage(entry ? { [KEY]: entry } : {});
+      const realGet = storage.local.get;
+      storage.local.get = async (key) => {
+        if (key === PREFS_KEY) {
+          prefReads++;
+          if (failNextPrefRead) {
+            failNextPrefRead = false;
+            throw new Error('storage unavailable');
+          }
+        }
+        return realGet(key);
+      };
+      const { send } = loadBackground(storage, {
+        sendMessage: async (_tabId, msg) => {
+          if (msg?.type !== 'RESOLVE_RANDOM_SUPPORT') return {};
+          probes.push(msg.type);
+          return { supported: false };
+        },
+      });
+      const detect = async (isWordPress = true) => {
+        await send({
+          type: 'WP_DETECTION',
+          detection: { isWordPress, confidence: isWordPress ? 100 : 0, signals: [], context: { isLoggedIn: false } },
+          hostFromDOM: null,
+        }, { url: `${ORIGIN}/page`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}/page` } });
+        await settle();
+        return { probed: probes.length, prefReads, stored: storage.read(KEY) };
+      };
+      return { detect, failNextPrefRead: () => { failNextPrefRead = true; } };
+    };
+
+    // The read rejects once while a probe is due: that page load counts as
+    // off, and the cached answer and clock stay exactly as they were.
+    let site = open(staleEntry);
+    site.failNextPrefRead();
+    r = await site.detect();
+    assert(r.prefReads === 1 && r.probed === 0, 'preference read fails: no probe on that page load');
+    assert(r.stored.randomSupported === true && r.stored.randomCheckedAt === now - 8 * DAY,
+      'preference read fails: cached answer and clock left as they were');
+    // The next page load on the same store reads the setting again and the
+    // probe goes through.
+    r = await site.detect();
+    assert(r.prefReads === 2 && r.probed === 1, 'next page load: the setting is read again and the probe retries');
+    assert(r.stored.randomSupported === false && r.stored.randomCheckedAt >= now,
+      'next page load: the fresh answer is stored and the clock advances');
+
+    // No probe due means the setting is never read.
+    site = open({ ...staleEntry, randomCheckedAt: now - 1 * DAY });
+    r = await site.detect();
+    assert(r.prefReads === 0 && r.probed === 0, 'fresh cache entry: no preference read, no probe');
+    site = open(null);
+    r = await site.detect(false);
+    assert(r.prefReads === 0 && r.probed === 0, 'not WordPress: no preference read, no probe');
   }
 
   console.log(`\n${failures === 0 ? 'Background storage tests passed.' : failures + ' failure(s).'}`);

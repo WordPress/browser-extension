@@ -92,7 +92,11 @@ async function openOptions(stored = {}) {
   assert(msgs[0].value === true && msgs[1].value === false, 'the message carries the new value');
   assert(page.directWrites.length === 0, 'no direct chrome.storage.local.set from the page');
 
-  // A change made in another tab is mirrored, default-on included.
+  // A change made in another tab is mirrored, default-on included. This
+  // starts from a page that shows the option on, so the "off" assertion can
+  // only pass if the listener applied the incoming false.
+  page = await openOptions();
+  assert(page.el('randomPostEnabled').checked === true, 'before the change elsewhere: Random Post is on');
   page.emitPrefs({ randomPostEnabled: false });
   assert(page.el('randomPostEnabled').checked === false, 'change elsewhere to off: mirrored');
   page.emitPrefs({ siteInfoEnabled: true });
