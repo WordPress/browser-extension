@@ -198,10 +198,16 @@ async function main() {
     // Core prints `html { margin-top: 32px !important }` inline in <head>
     // (46px under 782px). early.js appends its style to <html> at
     // document_start, which can land before that rule in document order. At
-    // equal specificity the later rule wins and the bar's gap stays. jsdom
-    // does not rank rules by specificity, so this checks the selectors
-    // themselves: every rule that resets margin-top must beat core's `html`
-    // (0,0,1) and still target the root element.
+    // equal specificity the later rule wins and the bar's gap stays.
+    //
+    // jsdom does not rank rules by specificity, so a computed style proves
+    // nothing here. The test reads the injected sheet's own rules instead and
+    // holds the margin resets to a short list of selector forms. Each form is
+    // the root element plus at least one pseudo-class or class, so each beats
+    // core's `html` whatever the order. The list is exact on purpose: a
+    // selector that only starts with html (`html body.admin-bar` targets the
+    // body) or that matches the root without adding specificity
+    // (`html:where(:root)`) is not on it.
     const page = makePage(WP_LOGGED_IN_PAGE, {
       storageData: {
         'wp_cache_https://example.com': { isWordPress: true },
@@ -210,30 +216,25 @@ async function main() {
     });
     page.runEarly();
     await settle();
-    const css = (page.styleEl()?.textContent || '').replace(/\/\*[\s\S]*?\*\//g, '');
-    const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
-      selectors: m[1].split(',').map((sel) => sel.trim()).filter(Boolean),
-      body: m[2],
-    }));
-    const marginRules = rules.filter((r) => /margin-top\s*:/.test(r.body));
-    // Specificity of a compound selector with no combinators:
-    // [ids, classes + attributes + pseudo-classes, type selectors].
-    const specificity = (sel) => [
-      (sel.match(/#[\w-]+/g) || []).length,
-      (sel.match(/\.[\w-]+|\[[^\]]*\]|(?<!:):(?!:)[\w-]+/g) || []).length,
-      (sel.match(/^[a-zA-Z][\w-]*/) || []).length,
-    ];
-    const beats = (a, b) => (a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]);
-    const CORE_BUMP = [0, 0, 1]; // `html`
-    const selectors = marginRules.flatMap((r) => r.selectors);
+    const sheet = page.styleEl()?.sheet;
+    const resets = [...(sheet?.cssRules || [])]
+      .filter((rule) => rule.style && rule.style.getPropertyValue('margin-top') !== '')
+      .flatMap((rule) => rule.selectorText.split(',').map((selector) => ({
+        selector: selector.trim().replace(/\s+/g, ' '),
+        value: rule.style.getPropertyValue('margin-top').trim(),
+        priority: rule.style.getPropertyPriority('margin-top'),
+      })));
+    const ROOT_FORMS = new Set(['html:root', 'html:root.admin-bar', 'html:root.wp-toolbar']);
+    const zeroImportant = (reset) => /^0(px)?$/.test(reset.value) && reset.priority === 'important';
 
-    assert(marginRules.length > 0, 'the injected hide CSS resets margin-top');
-    assert(selectors.every((sel) => /^html(?![\w-])/.test(sel)), 'every margin reset targets the root element');
-    const weak = selectors.filter((sel) => !beats(specificity(sel), CORE_BUMP));
-    assert(weak.length === 0,
-      `every margin reset outranks core's html bump (too weak: ${weak.join(' | ') || 'none'})`);
-    assert(marginRules.every((r) => /margin-top\s*:\s*0\s*!important/.test(r.body)),
-      'every margin reset is !important, like the bump it overrides');
+    // The page's <html> may carry neither class, so one reset must apply
+    // with no class at all.
+    assert(resets.some((reset) => reset.selector === 'html:root' && zeroImportant(reset)),
+      'an unconditional html:root rule resets margin-top to 0 !important');
+    const unexpected = resets.filter((reset) => !ROOT_FORMS.has(reset.selector)).map((reset) => reset.selector);
+    assert(unexpected.length === 0,
+      `every margin reset uses a known root selector form (unexpected: ${unexpected.join(' | ') || 'none'})`);
+    assert(resets.length > 0 && resets.every(zeroImportant), 'every margin reset is zero and !important');
   }
 
   // --- 38. Early login hint fires only on a cached-logged-in mismatch ------
