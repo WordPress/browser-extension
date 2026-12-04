@@ -258,6 +258,34 @@ async function randomPostEnabled() {
   }
 }
 
+// Random content answers are kept per install base inside the origin's cache
+// entry: { [base]: { supported, checkedAt } }. One origin can hold several
+// installs that differ. wordpress.org answers 404 at its root and redirects
+// under /news/, so a single answer per origin would hide the action on one
+// install, or show it on another where it leads nowhere.
+//
+// The base comes from the page's own detection, so it is canonicalized the
+// same way a My Sites key is (same origin, http(s), no trailing slash) and
+// falls back to the origin. The popup looks its answer up with the same
+// function, see showRandomPost.
+const MAX_RANDOM_BASES = 20;
+
+function randomBaseFor(origin, baseUrl) {
+  return WPMySites.sanitizeBaseUrl(baseUrl, origin) || origin;
+}
+
+// Returns the map with one answer added. Capped, newest first to stay: a page
+// that reports a different base on every load cannot grow the entry forever.
+function withRandomAnswer(map, base, answer) {
+  const next = { ...(map && typeof map === 'object' ? map : {}), [base]: answer };
+  const bases = Object.keys(next);
+  if (bases.length <= MAX_RANDOM_BASES) return next;
+  bases.sort((a, b) => (next[b]?.checkedAt || 0) - (next[a]?.checkedAt || 0));
+  const kept = {};
+  for (const b of bases.slice(0, MAX_RANDOM_BASES)) kept[b] = next[b];
+  return kept;
+}
+
 // --- Detection handling ---------------------------------------------------
 
 chrome.runtime.onStartup.addListener(onLoad);
@@ -620,25 +648,30 @@ async function handleDetection(msg, sender) {
     lastSeen: now,
     host,
     hostCheckedAt,
-    // Random content redirect support (WordPress 7.2+, #129): true / false
-    // from the last probe, null until one succeeds.
-    randomSupported: existing?.randomSupported ?? null,
-    randomCheckedAt: existing?.randomCheckedAt || null,
+    // Random content redirect support (WordPress 7.2+, #129), one answer per
+    // install base. See randomBaseFor. A base with no answer yet is unknown.
+    randomByBase: existing?.randomByBase || {},
   };
 
   // Random content support is re-probed on the detection refresh clock, so a
   // site that upgrades to 7.2 (or turns the feature off) shows within a week
-  // without a probe per page load. Started before the host probe is awaited
-  // so the two requests overlap rather than queue. A failed probe (null, or
-  // the content script gone) leaves the cached answer and its clock as they
-  // were, so it retries on the next load. The options-page setting is read
-  // only when a probe is due; with the setting off nothing is asked and the
-  // cached answer and clock stay, ready for when it is turned back on.
+  // without a probe per page load. The clock is per install base: this page's
+  // install is probed when it has no answer or a stale one, whatever other
+  // installs on the origin already answered. The request names the base, so
+  // the answer is filed under exactly what was probed. Started before the
+  // host probe is awaited so the two requests overlap rather than queue. A
+  // failed probe (null, or the content script gone) leaves the cached answer
+  // and its clock as they were, so it retries on the next load. The
+  // options-page setting is read only when a probe is due; with the setting
+  // off nothing is asked and the cached answers stay, ready for when it is
+  // turned back on.
+  const randomBase = randomBaseFor(origin, detection.context?.baseUrl);
+  const randomAnswer = entry.randomByBase[randomBase];
   const randomCheckDue = entry.isWordPress &&
-    (!entry.randomCheckedAt || (now - entry.randomCheckedAt) > REFRESH_INTERVAL);
+    (!randomAnswer || (now - randomAnswer.checkedAt) > REFRESH_INTERVAL);
   const needsRandomCheck = randomCheckDue && await randomPostEnabled();
   const randomProbe = needsRandomCheck
-    ? chrome.tabs.sendMessage(sender.tab.id, { type: 'RESOLVE_RANDOM_SUPPORT' })
+    ? chrome.tabs.sendMessage(sender.tab.id, { type: 'RESOLVE_RANDOM_SUPPORT', base: randomBase })
       .catch(() => null)
     : null;
 
@@ -662,15 +695,29 @@ async function handleDetection(msg, sender) {
     } catch (_) { /* content script gone */ }
   }
 
+  let randomAnswered = null;
   if (randomProbe) {
     const res = await randomProbe;
     if (typeof res?.supported === 'boolean') {
-      entry.randomSupported = res.supported;
-      entry.randomCheckedAt = now;
+      randomAnswered = { supported: res.supported, checkedAt: now };
     }
   }
 
-  await putEntry(origin, entry);
+  if (randomAnswered) {
+    // Another tab on this origin may have stored its own install's answer
+    // while this probe was in flight (two installs opened together). Add
+    // this answer to the map as stored now, not as read at the start, and do
+    // it on the write queue so two such writes cannot interleave.
+    await enqueueStorageWrite(async () => {
+      const latest = await getEntry(origin);
+      entry.randomByBase = withRandomAnswer(
+        latest?.randomByBase || entry.randomByBase, randomBase, randomAnswered,
+      );
+      await putEntry(origin, entry);
+    });
+  } else {
+    await putEntry(origin, entry);
+  }
   await updateToolbar(sender.tab.id, entry.isWordPress, detection.context);
 
   // Add to "My Sites" on a logged-in WordPress install, keyed by the

@@ -351,8 +351,20 @@
       // both hops (the 302 and the post it lands on) body-free. `supported`
       // is null when the probe itself failed, so the background keeps what
       // it had rather than caching a network blip as "unsupported".
-      const base = detection.context.baseUrl || location.origin;
-      const home = new URL(`${base}/`);
+      //
+      // The background names the install base and files the answer under it,
+      // so the probe goes to exactly that base. One origin can hold installs
+      // that differ. A base that is missing, malformed, or not on this
+      // document's origin (the tab navigated since the request was sent) is
+      // not probed: null, so nothing is cached for it.
+      let home = null;
+      try {
+        if (typeof msg.base === 'string' && msg.base) home = new URL(`${msg.base}/`);
+      } catch (_) { /* malformed base: treated as missing */ }
+      if (!home || home.origin !== location.origin || home.protocol !== location.protocol) {
+        sendResponse({ supported: null });
+        return true;
+      }
       const target = new URL(home.href);
       target.searchParams.set('random', '1');
       fetch(target.href, {

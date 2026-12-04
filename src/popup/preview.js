@@ -111,7 +111,7 @@ const fixtures = [
 		render: () => (
 			<DetectedView
 				host="wpengine"
-				randomSupported
+				randomByBase={{ 'https://myblog.test': { supported: true, checkedAt: 0 } }}
 				result={{
 					url: 'https://myblog.test/hello-world/',
 					origin: 'https://myblog.test',
@@ -180,7 +180,7 @@ const fixtures = [
 		render: () => (
 			<DetectedView
 				host={null}
-				randomSupported
+				randomByBase={{ 'https://wordpress.example': { supported: true, checkedAt: 0 } }}
 				result={{
 					url: 'https://wordpress.example/',
 					origin: 'https://wordpress.example',

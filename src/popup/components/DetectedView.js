@@ -16,10 +16,10 @@ import { NewContent } from './NewContent';
 import { SiteInfoPanel } from './SiteInfoPanel';
 import { usePrefs } from '../hooks/usePrefs';
 import { useCurrentUser } from '../hooks/useCurrentUser';
-import { runAction, applyAdminBarPref, requestRestEditUrl, requestTemplateEditUrl, randomPostUrl, showRandomPost } from '../lib/actions';
+import { runAction, applyAdminBarPref, requestRestEditUrl, requestTemplateEditUrl, showRandomPost } from '../lib/actions';
 import { editLabel, editDisabledLabel, postTypeLabel } from '../lib/labels';
 
-export function DetectedView({ result, host, randomSupported = false }) {
+export function DetectedView({ result, host, randomByBase = null }) {
 	const { detection, origin, url } = result;
 	const ctx = detection.context || {};
 	// Path-aware install base — carries any subdirectory prefix so every
@@ -32,8 +32,9 @@ export function DetectedView({ result, host, randomSupported = false }) {
 	const hostname = useMemo(() => new URL(origin).hostname, [origin]);
 	const isWpAdmin = useMemo(() => /\/wp-admin(\/|$)/.test(new URL(url).pathname), [url]);
 	const [prefs, , prefsReady] = usePrefs(origin);
-	// Site support (the background's probe) plus the options-page setting.
-	const showRandom = showRandomPost(randomSupported, prefs, prefsReady);
+	// This install's support (the background's probe of this base) plus the
+	// options-page setting.
+	const showRandom = showRandomPost(randomByBase, origin, baseUrl, prefs, prefsReady);
 	// Fetched once here and shared with the header's role label and the
 	// capability gates below, so the popup makes a single users/me request.
 	// baseUrl is threaded so the nonce-fetch fallback respects a subdirectory
@@ -291,11 +292,11 @@ function LoggedOutActions({ origin, baseUrl, url, showRandom }) {
 // WordPress 7.2+ random content redirect (#129). Front-end only, for readers
 // and editors alike: it is a way to explore a site's archive, not an admin
 // shortcut. Always the last row of its action set, below the site's own
-// actions. Shown only once the background's probe confirmed the site
+// actions. Shown only once the background's probe confirmed this install
 // redirects `?random=1`, so it never lands on a plain home page, and only
-// while the options-page setting is on (see showRandomPost). Copy URL
-// hands out the `?random=1` link itself, which stays random for whoever
-// opens it.
+// while the options-page setting is on (see showRandomPost). No Copy URL
+// button: the link is the same `?random=1` on every site and names no post,
+// so there is nothing specific to copy.
 function RandomPostRow({ origin, baseUrl, url }) {
 	return (
 		<ActionRow
@@ -303,7 +304,6 @@ function RandomPostRow({ origin, baseUrl, url }) {
 			label={chrome.i18n.getMessage('random_post') /* "Random Post" */}
 			onClick={() => runAction('random-post', { origin, baseUrl, url })}
 			onNewTab={() => runAction('random-post', { origin, baseUrl, url, newTab: true })}
-			copyUrl={randomPostUrl(baseUrl || origin)}
 		/>
 	);
 }

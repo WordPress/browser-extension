@@ -20,7 +20,7 @@ export function App() {
 	else if (state.status === 'error') view = <ErrorView />;
 	else if (state.status === 'unsupported') view = <NotSupportedView />;
 	else if (state.status === 'not-wordpress') view = <NotWordPressView hostname={state.hostname} />;
-	else view = <DetectedView result={state.result} host={state.host} randomSupported={!!state.randomSupported} />;
+	else view = <DetectedView result={state.result} host={state.host} randomByBase={state.randomByBase || null} />;
 
 	// "My Sites" is a global launcher — independent of the current tab, so it
 	// renders under every view (including non-WP / internal pages). It hides

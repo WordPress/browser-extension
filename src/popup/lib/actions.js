@@ -68,13 +68,22 @@ export function randomPostUrl(base) {
 	return `${base}/?random=1`;
 }
 
-// Whether the popup shows the Random Post row: the site must support the
-// redirect (the background's probe) and the browser-wide setting on the
-// options page must be on, which is the default. The row waits for the stored
-// prefs to be read, because the hook reports its defaults (on) until then and
-// a row the user turned off must never flash in.
-export function showRandomPost(randomSupported, prefs, prefsReady) {
-	return !!randomSupported && !!prefsReady && prefs?.randomPostEnabled !== false;
+// Whether the popup shows the Random Post row for the install at `baseUrl`.
+//
+// The install must support the redirect. The background keeps one probe
+// answer per install base (`randomByBase`), because one origin can hold
+// installs that differ: wordpress.org answers 404 at its root and redirects
+// under /news/. The lookup uses the same canonical form the background keys
+// by, and falls back to the origin. An install with no answer yet is hidden.
+//
+// The browser-wide setting on the options page must also be on, which is the
+// default. The row waits for the stored prefs to be read, because the hook
+// reports its defaults (on) until then and a row the user turned off must
+// never flash in.
+export function showRandomPost(randomByBase, origin, baseUrl, prefs, prefsReady) {
+	if (!prefsReady || prefs?.randomPostEnabled === false) return false;
+	const base = window.WPMySites?.sanitizeBaseUrl(baseUrl, origin) || origin;
+	return randomByBase?.[base]?.supported === true;
 }
 
 export async function runAction(action, { origin, baseUrl, url, editUrl, viewUrl, logoutUrl, visitUrl, newTab = false }) {

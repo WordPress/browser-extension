@@ -950,23 +950,43 @@ console.log('\n[53] random-post — ?random=1 off the install base, current tab 
 	assert(r.calls[0].via === 'create', 'new-tab intent opens a new tab');
 
 	assert(r.randomPostUrl('https://example.com/blog') === 'https://example.com/blog/?random=1',
-		'randomPostUrl (the Copy URL value) matches the navigation target');
+		'randomPostUrl builds the same target from an install base');
 }
 
-console.log('\n[55] random-post — the row needs site support, loaded prefs, and the options-page setting (#129)');
+console.log('\n[55] random-post — the row needs this install\'s support, loaded prefs, and the options-page setting (#129)');
 {
+	const mySitesSrc55 = readFileSync(join(__dirname, '..', 'lib', 'my-sites.js'), 'utf8');
+	const libCtx55 = {};
+	new Function('globalThis', mySitesSrc55)(libCtx55);
 	const loader = new Function('chrome', 'window', 'navigator', `${actionsSrc}\nreturn { showRandomPost };`);
-	const { showRandomPost } = loader({}, { WPRest: null }, { vendor: '' });
+	const { showRandomPost } = loader({}, { WPRest: null, WPMySites: libCtx55.WPMySites }, { vendor: '' });
+	const ORIGIN = 'https://example.org';
+	const NEWS = `${ORIGIN}/news`;
+	// The background's answers for one origin, shaped like wordpress.org: the
+	// root install does not redirect, the install under /news does.
+	const ANSWERS = { [ORIGIN]: { supported: false, checkedAt: 1 }, [NEWS]: { supported: true, checkedAt: 1 } };
 	const ON = { randomPostEnabled: true };
 	const OFF = { randomPostEnabled: false };
+	const show = (baseUrl, { prefs = ON, ready = true, answers = ANSWERS } = {}) =>
+		showRandomPost(answers, ORIGIN, baseUrl, prefs, ready);
 
-	assert(showRandomPost(true, ON, true) === true, 'supported site, setting on: row shows');
-	assert(showRandomPost(true, {}, true) === true, 'supported site, setting never stored: on by default');
-	assert(showRandomPost(true, OFF, true) === false, 'supported site, setting off: row hidden');
-	assert(showRandomPost(false, ON, true) === false, 'unsupported site: row hidden whatever the setting');
+	assert(show(NEWS) === true, 'supported install, setting on: row shows');
+	assert(show(NEWS, { prefs: {} }) === true, 'supported install, setting never stored: on by default');
+	assert(show(NEWS, { prefs: OFF }) === false, 'supported install, setting off: row hidden');
 	// Before the stored prefs are read the hook reports its defaults (on), so
 	// the row waits: a user who turned it off must never see it flash in.
-	assert(showRandomPost(true, ON, false) === false, 'prefs not read yet: row waits');
+	assert(show(NEWS, { ready: false }) === false, 'prefs not read yet: row waits');
+
+	// The answer belongs to the install the row would link to, not the origin.
+	assert(show(ORIGIN) === false, 'unsupported install on the same origin: row hidden');
+	assert(show(`${ORIGIN}/shop`) === false, 'install with no answer yet: row hidden');
+	assert(show(`${NEWS}/`) === true, 'trailing-slash spelling of the base finds the same answer');
+	assert(show(null) === false, 'page with no base: the origin\'s own answer is used');
+	assert(show(null, { answers: { [ORIGIN]: { supported: true, checkedAt: 1 } } }) === true,
+		'page with no base on a supported root install: row shows');
+	assert(show('https://elsewhere.example/news') === false, 'a base on another origin never borrows an answer');
+	assert(show(NEWS, { answers: null }) === false && show(NEWS, { answers: {} }) === false,
+		'no answers stored: row hidden');
 }
 
 console.log(`\n${failures === 0 ? 'Popup action tests passed.' : failures + ' failure(s).'}`);
