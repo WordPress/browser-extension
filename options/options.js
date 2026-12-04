@@ -18,6 +18,7 @@ const GLOBAL_NS = '_global';
 
 const adminBarToggle = document.getElementById('adminBarHiddenDefault');
 const siteInfoToggle = document.getElementById('siteInfoEnabled');
+const randomPostToggle = document.getElementById('randomPostEnabled');
 const resetButton = document.getElementById('resetData');
 const resetStatus = document.getElementById('resetStatus');
 
@@ -43,6 +44,8 @@ async function saveGlobalPref(key, value) {
 	const globalPrefs = await loadGlobalPrefs();
 	adminBarToggle.checked = globalPrefs.adminBarHidden === true;
 	siteInfoToggle.checked = globalPrefs.siteInfoEnabled === true;
+	// On by default: only a stored false turns Random Post off.
+	randomPostToggle.checked = globalPrefs.randomPostEnabled !== false;
 
 	adminBarToggle.addEventListener('change', () => {
 		saveGlobalPref('adminBarHidden', adminBarToggle.checked);
@@ -52,12 +55,17 @@ async function saveGlobalPref(key, value) {
 		saveGlobalPref('siteInfoEnabled', siteInfoToggle.checked);
 	});
 
+	randomPostToggle.addEventListener('change', () => {
+		saveGlobalPref('randomPostEnabled', randomPostToggle.checked);
+	});
+
 	// Reflect changes that arrive from another tab or context.
 	chrome.storage.onChanged.addListener((changes, area) => {
 		if (area !== 'local' || !changes[PREFS_KEY]) return;
 		const incoming = (changes[PREFS_KEY].newValue || {})[GLOBAL_NS] || {};
 		adminBarToggle.checked = incoming.adminBarHidden === true;
 		siteInfoToggle.checked = incoming.siteInfoEnabled === true;
+		randomPostToggle.checked = incoming.randomPostEnabled !== false;
 	});
 
 	resetButton.addEventListener('click', async () => {
@@ -72,6 +80,7 @@ async function saveGlobalPref(key, value) {
 			await chrome.storage.local.clear();
 			adminBarToggle.checked = false;
 			siteInfoToggle.checked = false;
+			randomPostToggle.checked = true; // back to its default, on
 			resetStatus.textContent = chrome.i18n.getMessage('options_cleared_success'); // "Cleared."
 			resetStatus.dataset.tone = 'ok';
 		} catch (_) {

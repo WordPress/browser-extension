@@ -961,6 +961,66 @@ async function main() {
     assert(r.probed === 0, 'not WordPress: no probe');
   }
 
+  // --- 54. Random Post turned off on the options page (#129) ---------------
+  {
+    console.log('\n[54] random post: the options-page setting turns the support probe off; on by default (#129)');
+    const DAY = 24 * 60 * 60 * 1000;
+    const ORIGIN = 'https://off.example';
+    const KEY = `wp_cache_${ORIGIN}`;
+    const now = Date.now();
+    // Host clock fresh, random clock stale: only the random probe is due.
+    const staleEntry = {
+      origin: ORIGIN, isWordPress: true, confidence: 100, signals: ['rest-api-link'],
+      isLoggedIn: false, checkedAt: now, lastSeen: now, host: 'kinsta', hostCheckedAt: now,
+      randomSupported: true, randomCheckedAt: now - 8 * DAY,
+    };
+    const load = async (prefs, entry) => {
+      const probes = [];
+      const seed = {};
+      if (entry) seed[KEY] = entry;
+      if (prefs) seed[PREFS_KEY] = prefs;
+      const storage = makeStorage(seed);
+      const { send } = loadBackground(storage, {
+        sendMessage: async (_tabId, msg) => {
+          if (msg?.type !== 'RESOLVE_RANDOM_SUPPORT') return {};
+          probes.push(msg.type);
+          return { supported: true };
+        },
+      });
+      await send({
+        type: 'WP_DETECTION',
+        detection: { isWordPress: true, confidence: 100, signals: [], context: { isLoggedIn: false } },
+        hostFromDOM: null,
+      }, { url: `${ORIGIN}/page`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}/page` } });
+      await settle();
+      return { probed: probes.length, stored: storage.read(KEY) };
+    };
+    const OFF = { _global: { randomPostEnabled: false } };
+
+    // Off, first visit: no request to the site, no answer, clock not started.
+    let r = await load(OFF, null);
+    assert(r.probed === 0, 'setting off: a never-checked site is not probed');
+    assert(r.stored.isWordPress === true, 'setting off: detection itself is still stored');
+    assert(r.stored.randomSupported === null && r.stored.randomCheckedAt === null,
+      'setting off: no answer recorded and the clock stays unset');
+
+    // Off, due re-check: still no request; the cached answer and clock stay,
+    // so turning the setting back on picks up where it left off.
+    r = await load(OFF, staleEntry);
+    assert(r.probed === 0, 'setting off: a due re-check does not run');
+    assert(r.stored.randomSupported === true && r.stored.randomCheckedAt === now - 8 * DAY,
+      'setting off: cached answer and clock left as they were');
+
+    // On is the default: an explicit true, an unrelated global pref, and a
+    // store with no preferences at all each run the probe.
+    r = await load({ _global: { randomPostEnabled: true } }, null);
+    assert(r.probed === 1 && r.stored.randomSupported === true, 'setting on: probe runs');
+    r = await load({ _global: { adminBarHidden: true } }, null);
+    assert(r.probed === 1, 'setting never touched: on by default, probe runs');
+    r = await load(null, staleEntry);
+    assert(r.probed === 1 && r.stored.randomCheckedAt >= now, 'no stored preferences: on by default, due re-check runs');
+  }
+
   console.log(`\n${failures === 0 ? 'Background storage tests passed.' : failures + ' failure(s).'}`);
   process.exit(failures === 0 ? 0 : 1);
 }

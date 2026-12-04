@@ -68,6 +68,15 @@ export function randomPostUrl(base) {
 	return `${base}/?random=1`;
 }
 
+// Whether the popup shows the Random Post row: the site must support the
+// redirect (the background's probe) and the browser-wide setting on the
+// options page must be on, which is the default. The row waits for the stored
+// prefs to be read, because the hook reports its defaults (on) until then and
+// a row the user turned off must never flash in.
+export function showRandomPost(randomSupported, prefs, prefsReady) {
+	return !!randomSupported && !!prefsReady && prefs?.randomPostEnabled !== false;
+}
+
 export async function runAction(action, { origin, baseUrl, url, editUrl, viewUrl, logoutUrl, visitUrl, newTab = false }) {
 	// Path-aware install base for synthesized links (carries any subdirectory
 	// prefix — issue #33). Callers that predate it pass only `origin`; fall

@@ -953,5 +953,21 @@ console.log('\n[53] random-post — ?random=1 off the install base, current tab 
 		'randomPostUrl (the Copy URL value) matches the navigation target');
 }
 
+console.log('\n[55] random-post — the row needs site support, loaded prefs, and the options-page setting (#129)');
+{
+	const loader = new Function('chrome', 'window', 'navigator', `${actionsSrc}\nreturn { showRandomPost };`);
+	const { showRandomPost } = loader({}, { WPRest: null }, { vendor: '' });
+	const ON = { randomPostEnabled: true };
+	const OFF = { randomPostEnabled: false };
+
+	assert(showRandomPost(true, ON, true) === true, 'supported site, setting on: row shows');
+	assert(showRandomPost(true, {}, true) === true, 'supported site, setting never stored: on by default');
+	assert(showRandomPost(true, OFF, true) === false, 'supported site, setting off: row hidden');
+	assert(showRandomPost(false, ON, true) === false, 'unsupported site: row hidden whatever the setting');
+	// Before the stored prefs are read the hook reports its defaults (on), so
+	// the row waits: a user who turned it off must never see it flash in.
+	assert(showRandomPost(true, ON, false) === false, 'prefs not read yet: row waits');
+}
+
 console.log(`\n${failures === 0 ? 'Popup action tests passed.' : failures + ' failure(s).'}`);
 process.exit(failures === 0 ? 0 : 1);

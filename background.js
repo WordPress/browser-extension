@@ -244,6 +244,20 @@ async function mutatePref({ ns, key, value }) {
   });
 }
 
+// The Random Post action can be turned off on the options page (a global
+// preference, on by default). Off also means no support probe, so the
+// extension sends no random-redirect request to any site. An unreadable
+// store counts as off for this one page load: the probe clock is not
+// advanced, so the next load asks again.
+async function randomPostEnabled() {
+  try {
+    const data = await chrome.storage.local.get(PREFS_KEY);
+    return data[PREFS_KEY]?._global?.randomPostEnabled !== false;
+  } catch (_) {
+    return false;
+  }
+}
+
 // --- Detection handling ---------------------------------------------------
 
 chrome.runtime.onStartup.addListener(onLoad);
@@ -617,9 +631,12 @@ async function handleDetection(msg, sender) {
   // without a probe per page load. Started before the host probe is awaited
   // so the two requests overlap rather than queue. A failed probe (null, or
   // the content script gone) leaves the cached answer and its clock as they
-  // were, so it retries on the next load.
-  const needsRandomCheck = entry.isWordPress &&
+  // were, so it retries on the next load. The options-page setting is read
+  // only when a probe is due; with the setting off nothing is asked and the
+  // cached answer and clock stay, ready for when it is turned back on.
+  const randomCheckDue = entry.isWordPress &&
     (!entry.randomCheckedAt || (now - entry.randomCheckedAt) > REFRESH_INTERVAL);
+  const needsRandomCheck = randomCheckDue && await randomPostEnabled();
   const randomProbe = needsRandomCheck
     ? chrome.tabs.sendMessage(sender.tab.id, { type: 'RESOLVE_RANDOM_SUPPORT' })
       .catch(() => null)

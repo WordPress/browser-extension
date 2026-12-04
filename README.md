@@ -65,7 +65,7 @@ To build from source instead (Xcode), see [`SAFARI.md`](SAFARI.md).
 - **Site icon in the popup header** — When a site has a WordPress Site Icon configured (Customize → Site Identity), it appears next to the hostname in the popup header for fast visual identification.
 - **Edit this page** — Jump straight to the editor for posts, pages, categories, tags, authors, and custom post types — including hyphenated CPT slugs like `case-study`. On block themes, template-backed pages such as the blog index and archives open in the site editor. Keyboard shortcut: `Alt+Shift+E` (`Option+Shift+E` on Mac), customizable at `chrome://extensions/shortcuts`.
 - **View / Preview from the editor** — On wp-admin edit screens, see the published page or preview a draft (with nonce) in one click. Works for all post types.
-- **Random Post** — On sites running WordPress 7.2 or later, open a randomly selected post in one click, a way to wander a site's archive. Copy the link to share it: `?random=1` stays random for whoever opens it. Shown only on sites that redirect it, checked with a single `HEAD` request and cached per origin for a week, so it stays hidden on older versions and on sites that turned the feature off.
+- **Random Post** — On sites running WordPress 7.2 or later, open a randomly selected post in one click, a way to wander a site's archive. Copy the link to share it: `?random=1` stays random for whoever opens it. Shown only on sites that redirect it, checked with a single `HEAD` request and cached per origin for a week, so it stays hidden on older versions and on sites that turned the feature off. Always the last action in its list, and it can be turned off on the options page.
 - **+ New content menu** — Mirrors the admin bar's "+ New" dropdown with the post types your role can create.
 - **Identify the host** — Detects WP Engine, WordPress VIP, Pantheon, Kinsta, Flywheel, Cloudways, WordPress.com, Pressable, and local dev environments. Cached per origin for 90 days.
 - **Toggle the admin bar** — Hide or show the front-end admin bar per site, without flash. Honors your profile setting and surfaces a clear hint when WP itself has the bar disabled.
@@ -81,6 +81,7 @@ Browser-wide defaults live on a separate options page, surfaced through the brow
 Current options:
 
 - **Hide admin bar by default** — Flips the per-site default for the admin bar toggle. Per-site choices in the popup always win over this default.
+- **Show Random Post** — On by default. Turning it off removes the Random Post action from the popup and stops the support check, so no `?random=1` request goes to any site.
 - **Show site information panel (experimental)** — Adds a panel to the popup that surfaces the active theme, installed plugins, site name, and REST namespaces. Detection is heuristic and asset-path inference can produce duplicates or false positives, so it is off by default. Powered by the WP REST API for admins, with DOM-scanned slugs as a graceful fallback.
 - **Clear all data** — Wipes per-site preferences, the global defaults above, the cached WordPress detection results, and the saved My Sites list. Useful for testing or starting fresh.
 

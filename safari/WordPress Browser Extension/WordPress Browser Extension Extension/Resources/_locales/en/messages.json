@@ -44,6 +44,18 @@
     "message": "When enabled, the admin bar starts hidden on new WordPress sites. Per-site preferences in the popup still take precedence.",
     "description": "Hint text describing the hide-admin-bar toggle behavior"
   },
+  "options_popup_section": {
+    "message": "Popup",
+    "description": "Section heading for options that change which actions the toolbar popup shows"
+  },
+  "options_random_post_label": {
+    "message": "Show Random Post",
+    "description": "Toggle label for the option that shows or hides the Random Post action in the popup. On by default."
+  },
+  "options_random_post_hint": {
+    "message": "Adds a Random Post action to the popup on sites that support random content redirects (WordPress 7.2 or later). When turned off, the extension also stops checking sites for that support. On by default.",
+    "description": "Hint text describing the Random Post option"
+  },
   "options_experimental_section": {
     "message": "Experimental",
     "description": "Section heading for experimental features"
