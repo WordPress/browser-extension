@@ -192,6 +192,50 @@ async function main() {
       'unrelated body classes untouched');
   }
 
+  // --- 58. The margin reset outranks core's bump on specificity (#127) -----
+  {
+    console.log('\n[58] hide CSS outranks core\'s admin bar bump on specificity, not source order (#127)');
+    // Core prints `html { margin-top: 32px !important }` inline in <head>
+    // (46px under 782px). early.js appends its style to <html> at
+    // document_start, which can land before that rule in document order. At
+    // equal specificity the later rule wins and the bar's gap stays. jsdom
+    // does not rank rules by specificity, so this checks the selectors
+    // themselves: every rule that resets margin-top must beat core's `html`
+    // (0,0,1) and still target the root element.
+    const page = makePage(WP_LOGGED_IN_PAGE, {
+      storageData: {
+        'wp_cache_https://example.com': { isWordPress: true },
+        wp_preferences_v1: { 'https://example.com': { adminBarHidden: true } },
+      },
+    });
+    page.runEarly();
+    await settle();
+    const css = (page.styleEl()?.textContent || '').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
+      selectors: m[1].split(',').map((sel) => sel.trim()).filter(Boolean),
+      body: m[2],
+    }));
+    const marginRules = rules.filter((r) => /margin-top\s*:/.test(r.body));
+    // Specificity of a compound selector with no combinators:
+    // [ids, classes + attributes + pseudo-classes, type selectors].
+    const specificity = (sel) => [
+      (sel.match(/#[\w-]+/g) || []).length,
+      (sel.match(/\.[\w-]+|\[[^\]]*\]|(?<!:):(?!:)[\w-]+/g) || []).length,
+      (sel.match(/^[a-zA-Z][\w-]*/) || []).length,
+    ];
+    const beats = (a, b) => (a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]);
+    const CORE_BUMP = [0, 0, 1]; // `html`
+    const selectors = marginRules.flatMap((r) => r.selectors);
+
+    assert(marginRules.length > 0, 'the injected hide CSS resets margin-top');
+    assert(selectors.every((sel) => /^html(?![\w-])/.test(sel)), 'every margin reset targets the root element');
+    const weak = selectors.filter((sel) => !beats(specificity(sel), CORE_BUMP));
+    assert(weak.length === 0,
+      `every margin reset outranks core's html bump (too weak: ${weak.join(' | ') || 'none'})`);
+    assert(marginRules.every((r) => /margin-top\s*:\s*0\s*!important/.test(r.body)),
+      'every margin reset is !important, like the bump it overrides');
+  }
+
   // --- 38. Early login hint fires only on a cached-logged-in mismatch ------
   {
     console.log('\n[38] early.js login hint (#59)');
