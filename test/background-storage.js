@@ -1257,8 +1257,18 @@ async function main() {
     assert(map[NEWS]?.supported === true && map[CORE]?.supported === true && map[ROOT]?.supported === false,
       'slow root load: its late write keeps the answers stored in the meantime');
 
-    // The other writers of this entry get the same treatment. Each one is
-    // suspended between its read and its write while /news stores an answer.
+    // The other writers of this entry get the same treatment. Each case arms
+    // a hold on the next read of the entry, then starts the writer and a
+    // /news detection together.
+    //
+    // Which read the hold catches depends on the code under test. A writer
+    // that reads the entry directly, as these two did before, reads first and
+    // sits between its read and its write while /news stores its answer; its
+    // stale write then erases that answer, and the assertion fails. On the
+    // current code the writer's read runs on the write queue a moment later,
+    // so the hold lands on the /news detection's first read instead. The
+    // writer finishes, /news resumes on release, and its answer must be
+    // stored.
     site = open(seeded({ isLoggedIn: true }));
     release = site.holdNextRead();
     site.send({ type: 'WP_LOGIN_HINT', loggedIn: false }, site.sender('/'));
