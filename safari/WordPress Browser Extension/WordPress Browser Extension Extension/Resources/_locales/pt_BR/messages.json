@@ -1,6 +1,6 @@
 {
   "ext_name": {
-    "message": "Extensão do Navegador WordPress",
+    "message": "Extensão de Navegador do WordPress",
     "description": "Extension name shown in browser UI"
   },
   "ext_short_name": {
@@ -12,7 +12,7 @@
     "description": "Extension description shown in the browser's extension store and management pages. The Chrome Web Store shows it as the listing summary and enforces a 132-character limit."
   },
   "ext_action_title": {
-    "message": "Extensão do Navegador WordPress",
+    "message": "Extensão de Navegador do WordPress",
     "description": "Tooltip for the toolbar icon button"
   },
   "cmd_edit_this_page": {
@@ -21,11 +21,11 @@
   },
 
   "options_page_title": {
-    "message": "Extensão do Navegador WordPress — Opções",
+    "message": "Extensão de Navegador do WordPress — Opções",
     "description": "HTML page title for the options page"
   },
   "options_heading": {
-    "message": "Extensão do Navegador WordPress",
+    "message": "Extensão de Navegador do WordPress",
     "description": "H1 heading on the options page"
   },
   "options_subtitle": {
@@ -94,11 +94,11 @@
     "description": "Toolbar icon tooltip when a WordPress site is detected and the user is logged in"
   },
   "toolbar_title_default": {
-    "message": "Extensão do Navegador WordPress",
+    "message": "Extensão de Navegador do WordPress",
     "description": "Default toolbar icon tooltip when no WordPress site is detected"
   },
   "admin_bar_hidden_notice": {
-    "message": "[Extensão do Navegador WordPress] Barra de administração oculta neste site. Alterne \"Mostrar Barra de Administração\" no popup da extensão ou na página de opções.",
+    "message": "[Extensão de Navegador do WordPress] Barra de administração oculta neste site. Alterne \"Mostrar Barra de Administração\" no popup da extensão ou na página de opções.",
     "description": "Console info message shown when the admin bar is hidden on a site"
   },
 
@@ -279,7 +279,7 @@
     "description": "Hint shown in the plugins section when the user is logged out"
   },
   "nothing_detected": {
-    "message": "Nada além do que conseguimos detectar.",
+    "message": "Não detectamos nenhuma informação adicional.",
     "description": "Hint shown when no additional site information could be detected"
   },
   "login_for_info": {
@@ -357,7 +357,7 @@
   },
 
   "post_type_post": {
-    "message": "Postagem",
+    "message": "Post",
     "description": "Display name for the 'post' post type"
   },
   "post_type_page": {
