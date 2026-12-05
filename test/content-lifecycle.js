@@ -563,6 +563,93 @@ async function main() {
     assert(fragment.resp.host === 'wpengine', 'a fragment-only difference still resolves host headers');
   }
 
+  {
+    console.log('\n[51] RESOLVE_RANDOM_SUPPORT probes ?random=1 and needs a redirect to a post (#129)');
+    const SUBDIR_PAGE = WP_LOGGED_IN_PAGE.replace('https://example.com/wp-json/', 'https://example.com/blog/wp-json/');
+
+    // One probe against a stubbed fetch. `res` describes the final response
+    // (after redirects); `reject` makes the request itself fail.
+    async function resolveRandom(res, { html = WP_LOGGED_IN_PAGE, pageUrl = 'https://example.com/about/', reject = false, base = 'https://example.com' } = {}) {
+      const page = makePage(html, { url: pageUrl });
+      page.runContent();
+      await settle();
+
+      const requested = [];
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        requested.push({ url: String(input), method: init?.method });
+        if (reject) throw new Error('network down');
+        return { ok: true, redirected: false, ...res };
+      };
+      try {
+        // An unanswered message resolves empty rather than hanging: a pending
+        // promise lets node exit 0 mid-suite, which would read as a pass.
+        const resp = await new Promise((resolve) => {
+          setTimeout(() => resolve({}), 500);
+          for (const fn of page.listeners) fn({ type: 'RESOLVE_RANDOM_SUPPORT', base }, {}, resolve);
+        });
+        return { resp, requested };
+      } finally {
+        globalThis.fetch = savedFetch;
+      }
+    }
+
+    const post = await resolveRandom({ redirected: true, url: 'https://example.com/2026/11/hello-world/' });
+    assert(post.requested[0]?.url === 'https://example.com/?random=1', 'probes the home page with ?random=1');
+    assert(post.requested[0]?.method === 'HEAD', 'probe is a HEAD request');
+    assert(post.resp.supported === true, 'a redirect to a post is supported');
+
+    const plain = await resolveRandom({ redirected: true, url: 'https://example.com/?p=42' });
+    assert(plain.resp.supported === true, 'a redirect to a plain-permalink post is supported');
+
+    const subdir = await resolveRandom(
+      { redirected: true, url: 'https://example.com/blog/hello-world/' },
+      { html: SUBDIR_PAGE, pageUrl: 'https://example.com/blog/about/', base: 'https://example.com/blog' },
+    );
+    assert(subdir.requested[0]?.url === 'https://example.com/blog/?random=1', 'probe is rooted at a subdirectory install base');
+    assert(subdir.resp.supported === true, 'subdirectory install: a redirect to a post is supported');
+
+    const older = await resolveRandom({ url: 'https://example.com/?random=1' });
+    assert(older.resp.supported === false, 'no redirect (pre-7.2 or filtered off) is unsupported');
+
+    const home = await resolveRandom({ redirected: true, url: 'https://example.com/' });
+    assert(home.resp.supported === false, 'a redirect to the home page is unsupported');
+
+    const canonical = await resolveRandom({ redirected: true, url: 'https://example.com/en/?random=1' });
+    assert(canonical.resp.supported === false, 'a canonical redirect that keeps the random query var is unsupported');
+
+    const offsite = await resolveRandom({ redirected: true, url: 'https://elsewhere.example/hello-world/' });
+    assert(offsite.resp.supported === false, 'a cross-origin redirect is unsupported');
+
+    const notFound = await resolveRandom({ ok: false, redirected: true, url: 'https://example.com/hello-world/' });
+    assert(notFound.resp.supported === false, 'a redirect to an error response is unsupported');
+
+    const failed = await resolveRandom({}, { reject: true });
+    assert(failed.resp.supported === null, 'a failed probe reports null, not unsupported');
+
+    // The background names the base and files the answer under it, so the
+    // probe goes to exactly that base, whatever page of the origin the tab is
+    // on. A root-install page asked about /blog probes /blog.
+    const named = await resolveRandom(
+      { redirected: true, url: 'https://example.com/blog/hello-world/' },
+      { base: 'https://example.com/blog' },
+    );
+    assert(named.requested[0]?.url === 'https://example.com/blog/?random=1' && named.resp.supported === true,
+      'the named base is probed, not the page\'s own');
+
+    // A base off this document's origin (the tab navigated since the request
+    // was sent) or no base at all: no request, and null so nothing is cached.
+    const foreign = await resolveRandom(
+      { redirected: true, url: 'https://elsewhere.example/hello-world/' },
+      { base: 'https://elsewhere.example' },
+    );
+    assert(foreign.requested.length === 0 && foreign.resp.supported === null,
+      'a base on another origin is not probed and reports null');
+    const missing = await resolveRandom({ redirected: true, url: 'https://example.com/hello-world/' }, { base: null });
+    assert(missing.requested.length === 0 && missing.resp.supported === null,
+      'a request with no base is not probed and reports null');
+  }
+
   console.log(`\n${failures === 0 ? 'Content lifecycle tests passed.' : failures + ' failure(s).'}`);
   process.exit(failures === 0 ? 0 : 1);
 }

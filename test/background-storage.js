@@ -168,6 +168,15 @@ function loadBackground(storage, overrides = {}) {
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
 async function main() {
+  // A test that awaits a handler which never finishes leaves the event loop
+  // empty, and node then exits 0 in the middle of the suite, which reads as a
+  // pass. This timer keeps the loop alive so a stall fails loudly instead.
+  // The normal path ends in process.exit below and never reaches it.
+  setTimeout(() => {
+    console.error('  FAIL: suite stalled (a test is waiting on something that never resolves)');
+    process.exit(1);
+  }, 60000);
+
   // --- 34. Concurrent My Sites curation edits both persist ----------------
   {
     console.log('\n[34] concurrent renames of two sites both persist');
@@ -896,6 +905,411 @@ async function main() {
     r = await load(seed('wpengine', now - 91 * DAY), async () => { throw new Error('no receiver'); });
     assert(r.probed === 1 && r.stored.host === 'wpengine' && r.stored.hostCheckedAt === now - 91 * DAY,
       'probe failure: cached badge and clock left as they were');
+  }
+
+  // --- 52. Random content support probe (#129) ----------------------------
+  {
+    console.log('\n[52] random post: support is probed on the weekly refresh clock; a failed probe keeps the cache (#129)');
+    const DAY = 24 * 60 * 60 * 1000;
+    const ORIGIN = 'https://r.example';
+    const KEY = `wp_cache_${ORIGIN}`;
+    const now = Date.now();
+    // Answers are stored per install base (see [57]). These cases use a root
+    // install, whose base is the origin itself.
+    const answer = (stored) => stored?.randomByBase?.[ORIGIN] ?? null;
+    // The host clock is fresh in every seed so only the random probe is due.
+    const seed = (supported, checkedAt, extra = {}) => ({
+      origin: ORIGIN, isWordPress: true, confidence: 100, signals: ['rest-api-link'],
+      isLoggedIn: false, checkedAt: now, lastSeen: now, host: 'kinsta', hostCheckedAt: now,
+      randomByBase: { [ORIGIN]: { supported, checkedAt } }, ...extra,
+    });
+    const load = async (entry, probe, isWordPress = true) => {
+      const bases = [];
+      const storage = makeStorage(entry ? { [KEY]: entry } : {});
+      const { send } = loadBackground(storage, {
+        sendMessage: async (_tabId, msg) => {
+          if (msg?.type !== 'RESOLVE_RANDOM_SUPPORT') return {};
+          bases.push(msg.base);
+          return probe();
+        },
+      });
+      await send({
+        type: 'WP_DETECTION',
+        detection: { isWordPress, confidence: isWordPress ? 100 : 0, signals: [], context: { isLoggedIn: false } },
+        hostFromDOM: null,
+      }, { url: `${ORIGIN}/page`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}/page` } });
+      await settle();
+      return { probed: bases.length, bases, stored: storage.read(KEY) };
+    };
+
+    // First visit: never checked, so the probe runs and its answer is stored.
+    let r = await load(null, async () => ({ supported: true }));
+    assert(r.probed === 1 && answer(r.stored)?.supported === true, 'first visit: probe runs and stores support');
+    assert(answer(r.stored)?.checkedAt >= now, 'first visit: clock starts');
+    assert(r.bases[0] === ORIGIN, 'the probe request names the install base it is for');
+
+    // Inside the refresh interval: no probe per page load, answer kept.
+    r = await load(seed(true, now - 1 * DAY), async () => ({ supported: false }));
+    assert(r.probed === 0 && answer(r.stored)?.supported === true, 'fresh answer: no probe, support kept');
+
+    // Past the refresh interval: re-probed, and a negative answer replaces a
+    // positive one (the site turned the feature off).
+    r = await load(seed(true, now - 8 * DAY), async () => ({ supported: false }));
+    assert(r.probed === 1 && answer(r.stored)?.supported === false, 'stale answer: re-probed, latest answer wins');
+
+    // An unsupported site is retried on the same clock, so a 7.2 upgrade shows.
+    r = await load(seed(false, now - 8 * DAY), async () => ({ supported: true }));
+    assert(r.probed === 1 && answer(r.stored)?.supported === true, 'stale unsupported: re-probed, an upgrade shows');
+
+    // A failed probe (null) or a gone content script leaves answer and clock.
+    r = await load(seed(true, now - 8 * DAY), async () => ({ supported: null }));
+    assert(r.probed === 1 && answer(r.stored)?.supported === true && answer(r.stored)?.checkedAt === now - 8 * DAY,
+      'null probe: cached answer and clock left as they were');
+    r = await load(seed(true, now - 8 * DAY), async () => { throw new Error('no receiver'); });
+    assert(r.probed === 1 && answer(r.stored)?.supported === true && answer(r.stored)?.checkedAt === now - 8 * DAY,
+      'probe failure: cached answer and clock left as they were');
+
+    // Not WordPress: never probed.
+    r = await load(null, async () => ({ supported: true }), false);
+    assert(r.probed === 0, 'not WordPress: no probe');
+  }
+
+  // --- 54. Random Post turned off on the options page (#129) ---------------
+  {
+    console.log('\n[54] random post: the options-page setting turns the support probe off; on by default (#129)');
+    const DAY = 24 * 60 * 60 * 1000;
+    const ORIGIN = 'https://off.example';
+    const KEY = `wp_cache_${ORIGIN}`;
+    const now = Date.now();
+    const answer = (stored) => stored?.randomByBase?.[ORIGIN] ?? null;
+    // Host clock fresh, random clock stale: only the random probe is due.
+    const staleEntry = {
+      origin: ORIGIN, isWordPress: true, confidence: 100, signals: ['rest-api-link'],
+      isLoggedIn: false, checkedAt: now, lastSeen: now, host: 'kinsta', hostCheckedAt: now,
+      randomByBase: { [ORIGIN]: { supported: true, checkedAt: now - 8 * DAY } },
+    };
+    const load = async (prefs, entry) => {
+      const probes = [];
+      const seed = {};
+      if (entry) seed[KEY] = entry;
+      if (prefs) seed[PREFS_KEY] = prefs;
+      const storage = makeStorage(seed);
+      const { send } = loadBackground(storage, {
+        sendMessage: async (_tabId, msg) => {
+          if (msg?.type !== 'RESOLVE_RANDOM_SUPPORT') return {};
+          probes.push(msg.type);
+          return { supported: true };
+        },
+      });
+      await send({
+        type: 'WP_DETECTION',
+        detection: { isWordPress: true, confidence: 100, signals: [], context: { isLoggedIn: false } },
+        hostFromDOM: null,
+      }, { url: `${ORIGIN}/page`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}/page` } });
+      await settle();
+      return { probed: probes.length, stored: storage.read(KEY) };
+    };
+    const OFF = { _global: { randomPostEnabled: false } };
+
+    // Off, first visit: no request to the site and no answer recorded.
+    let r = await load(OFF, null);
+    assert(r.probed === 0, 'setting off: a never-checked site is not probed');
+    assert(r.stored.isWordPress === true, 'setting off: detection itself is still stored');
+    assert(answer(r.stored) === null, 'setting off: no answer recorded');
+
+    // Off, due re-check: still no request; the cached answer and clock stay,
+    // so turning the setting back on picks up where it left off.
+    r = await load(OFF, staleEntry);
+    assert(r.probed === 0, 'setting off: a due re-check does not run');
+    assert(answer(r.stored)?.supported === true && answer(r.stored)?.checkedAt === now - 8 * DAY,
+      'setting off: cached answer and clock left as they were');
+
+    // On is the default: an explicit true, an unrelated global pref, and a
+    // store with no preferences at all each run the probe.
+    r = await load({ _global: { randomPostEnabled: true } }, null);
+    assert(r.probed === 1 && answer(r.stored)?.supported === true, 'setting on: probe runs');
+    r = await load({ _global: { adminBarHidden: true } }, null);
+    assert(r.probed === 1, 'setting never touched: on by default, probe runs');
+    r = await load(null, staleEntry);
+    assert(r.probed === 1 && answer(r.stored)?.checkedAt >= now, 'no stored preferences: on by default, due re-check runs');
+
+    // When the setting is read, and what a failed read does. Reads of the
+    // preferences key are counted, and one of them can be made to reject.
+    // Nothing else in the detection flow reads that key, so the count is the
+    // number of times the setting was consulted. The probe answers false, so
+    // a completed retry is visible in the stored answer as well as the clock.
+    const open = (entry) => {
+      const probes = [];
+      let prefReads = 0;
+      let failNextPrefRead = false;
+      const storage = makeStorage(entry ? { [KEY]: entry } : {});
+      const realGet = storage.local.get;
+      storage.local.get = async (key) => {
+        if (key === PREFS_KEY) {
+          prefReads++;
+          if (failNextPrefRead) {
+            failNextPrefRead = false;
+            throw new Error('storage unavailable');
+          }
+        }
+        return realGet(key);
+      };
+      const { send } = loadBackground(storage, {
+        sendMessage: async (_tabId, msg) => {
+          if (msg?.type !== 'RESOLVE_RANDOM_SUPPORT') return {};
+          probes.push(msg.type);
+          return { supported: false };
+        },
+      });
+      const detect = async (isWordPress = true) => {
+        await send({
+          type: 'WP_DETECTION',
+          detection: { isWordPress, confidence: isWordPress ? 100 : 0, signals: [], context: { isLoggedIn: false } },
+          hostFromDOM: null,
+        }, { url: `${ORIGIN}/page`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}/page` } });
+        await settle();
+        return { probed: probes.length, prefReads, stored: storage.read(KEY) };
+      };
+      return { detect, failNextPrefRead: () => { failNextPrefRead = true; } };
+    };
+
+    // The read rejects once while a probe is due: that page load counts as
+    // off, and the cached answer and clock stay exactly as they were.
+    let site = open(staleEntry);
+    site.failNextPrefRead();
+    r = await site.detect();
+    assert(r.prefReads === 1 && r.probed === 0, 'preference read fails: no probe on that page load');
+    assert(answer(r.stored)?.supported === true && answer(r.stored)?.checkedAt === now - 8 * DAY,
+      'preference read fails: cached answer and clock left as they were');
+    // The next page load on the same store reads the setting again and the
+    // probe goes through.
+    r = await site.detect();
+    assert(r.prefReads === 2 && r.probed === 1, 'next page load: the setting is read again and the probe retries');
+    assert(answer(r.stored)?.supported === false && answer(r.stored)?.checkedAt >= now,
+      'next page load: the fresh answer is stored and the clock advances');
+
+    // No probe due means the setting is never read.
+    site = open({ ...staleEntry, randomByBase: { [ORIGIN]: { supported: true, checkedAt: now - 1 * DAY } } });
+    r = await site.detect();
+    assert(r.prefReads === 0 && r.probed === 0, 'fresh cache entry: no preference read, no probe');
+    site = open(null);
+    r = await site.detect(false);
+    assert(r.prefReads === 0 && r.probed === 0, 'not WordPress: no preference read, no probe');
+  }
+
+  // --- 57. Random Post answers are per install base (#129) -----------------
+  {
+    console.log('\n[57] random post: one answer per install base, so installs sharing an origin do not share it (#129)');
+    const ORIGIN = 'https://multi.example';
+    const KEY = `wp_cache_${ORIGIN}`;
+    const ROOT = ORIGIN;
+    const NEWS = `${ORIGIN}/news`;
+    const now = Date.now();
+    const CORE = `${ORIGIN}/core`;
+    // One background over one store. Like wordpress.org, the installs under
+    // /news and /core redirect and the root install does not. `delay` holds
+    // each probe open so two detections can overlap.
+    //
+    // Controls for ordering handlers by hand:
+    //   holdNextHostLookup()  the next host-header lookup waits for release()
+    //   holdNextRead()        the next read of this origin's entry returns its
+    //                         snapshot only after release(), so a handler sits
+    //                         between its read and its write
+    //   script(fn)            scripted answers for the next probes, in order
+    const open = (entry, { delay = 0 } = {}) => {
+      const probed = [];
+      const scripted = [];
+      let hostGate = null;
+      let readGate = null;
+      const gate = () => {
+        let release;
+        const held = new Promise((r) => { release = r; });
+        return { held, release };
+      };
+      const storage = makeStorage(entry ? { [KEY]: entry } : {});
+      const realGet = storage.local.get;
+      storage.local.get = async (key) => {
+        const result = await realGet(key);
+        if (key === KEY && readGate) {
+          const held = readGate;
+          readGate = null;
+          await held;
+        }
+        return result;
+      };
+      const { send } = loadBackground(storage, {
+        sendMessage: async (_tabId, msg) => {
+          if (msg?.type === 'RESOLVE_HOST_HEADERS' && hostGate) {
+            const held = hostGate;
+            hostGate = null;
+            await held;
+            return {};
+          }
+          if (msg?.type !== 'RESOLVE_RANDOM_SUPPORT') return {};
+          probed.push(msg.base);
+          if (scripted.length) return scripted.shift()(msg.base);
+          if (delay) await new Promise((r) => setTimeout(r, delay));
+          return { supported: msg.base === NEWS || msg.base === CORE };
+        },
+      });
+      const sender = (path) => ({ url: `${ORIGIN}${path}`, origin: ORIGIN, tab: { id: 9, url: `${ORIGIN}${path}` } });
+      const detect = async (baseUrl, path = '/') => {
+        await send({
+          type: 'WP_DETECTION',
+          detection: { isWordPress: true, confidence: 100, signals: [], context: { isLoggedIn: false, baseUrl } },
+          hostFromDOM: null,
+        }, sender(path));
+        await settle();
+        return storage.read(KEY)?.randomByBase || {};
+      };
+      return {
+        detect, send, sender, probed,
+        read: () => storage.read(KEY)?.randomByBase || {},
+        holdNextHostLookup: () => { const g = gate(); hostGate = g.held; return g.release; },
+        holdNextRead: () => { const g = gate(); readGate = g.held; return g.release; },
+        script: (fn) => scripted.push(fn),
+      };
+    };
+    const seeded = (extra) => ({
+      origin: ORIGIN, isWordPress: true, confidence: 100, signals: ['rest-api-link'],
+      isLoggedIn: false, checkedAt: now, lastSeen: now, host: 'kinsta', hostCheckedAt: now,
+      randomByBase: {}, ...extra,
+    });
+
+    // Root first, then /news: each install is probed and keeps its own answer.
+    let site = open(null);
+    let map = await site.detect(ROOT);
+    assert(site.probed.length === 1 && site.probed[0] === ROOT && map[ROOT]?.supported === false,
+      'root install: probed at the root, stored as unsupported');
+    map = await site.detect(NEWS, '/news/');
+    assert(site.probed.length === 2 && site.probed[1] === NEWS, 'second install on the origin: probed at its own base');
+    assert(map[NEWS]?.supported === true && map[ROOT]?.supported === false,
+      'each install keeps its own answer');
+
+    // Both answers are fresh now: neither install is probed again.
+    await site.detect(ROOT);
+    await site.detect(NEWS, '/news/hello/');
+    assert(site.probed.length === 2, 'fresh answers: no further probes for either install');
+
+    // The reverse order must not leak the supported answer onto the root.
+    site = open(null);
+    await site.detect(NEWS, '/news/');
+    map = await site.detect(ROOT);
+    assert(map[NEWS]?.supported === true && map[ROOT]?.supported === false,
+      'supported install first: the root still gets its own, unsupported answer');
+
+    // Equivalent spellings of one base share one answer.
+    await site.detect(`${NEWS}/`, '/news/');
+    assert(site.probed.length === 2 && Object.keys(site.read()).length === 2,
+      'trailing-slash spelling of a known base: same key, no new probe');
+
+    // A base that is not on the sender's origin is never a key or a probe
+    // target: the answer is filed under the origin instead.
+    site = open(null);
+    map = await site.detect('https://elsewhere.example/blog');
+    assert(site.probed.length === 1 && site.probed[0] === ORIGIN, 'cross-origin base: the probe targets the origin');
+    assert(Object.keys(map).length === 1 && map[ORIGIN]?.supported === false,
+      'cross-origin base: nothing is stored under the foreign base');
+
+    // A page that reports a new base on every load cannot grow the entry
+    // without bound: the map is capped and the oldest answer goes first.
+    const crowded = {};
+    for (let i = 0; i < 20; i++) crowded[`${ORIGIN}/b${i}`] = { supported: false, checkedAt: now - (i + 1) * 1000 };
+    site = open({
+      origin: ORIGIN, isWordPress: true, confidence: 100, signals: ['rest-api-link'],
+      isLoggedIn: false, checkedAt: now, lastSeen: now, host: 'kinsta', hostCheckedAt: now,
+      randomByBase: crowded,
+    });
+    map = await site.detect(NEWS, '/news/');
+    assert(Object.keys(map).length === 20, 'map is capped at 20 bases');
+    assert(map[NEWS]?.supported === true && `${ORIGIN}/b0` in map && !(`${ORIGIN}/b19` in map),
+      'the new answer is kept and the oldest one is dropped');
+
+    // Two installs on one origin loading together (two tabs opened at once):
+    // both probes are in flight over the same starting entry, and both
+    // answers must survive.
+    site = open(null, { delay: 30 });
+    await Promise.all([site.detect(ROOT), site.detect(NEWS, '/news/')]);
+    await settle();
+    map = site.read();
+    assert(site.probed.length === 2, 'overlapping loads: each install is probed once');
+    assert(map[ROOT]?.supported === false && map[NEWS]?.supported === true,
+      'overlapping loads: neither answer overwrites the other');
+
+    // A load with no probe of its own that finishes late. The root's answer
+    // is fresh, so its handler only waits on a host-header lookup. /news and
+    // /core finish their probes meanwhile. The root handler read the entry
+    // before either answer existed and must not erase them when it writes.
+    site = open(seeded({ host: null, hostCheckedAt: null, randomByBase: { [ROOT]: { supported: false, checkedAt: now } } }));
+    // A held handler never answers its message, so it is started without
+    // awaiting and joined after the release.
+    const pause = () => new Promise((r) => setTimeout(r, 40));
+    let release = site.holdNextHostLookup();
+    const rootLoad = site.detect(ROOT);
+    await pause();
+    await site.detect(NEWS, '/news/');
+    await site.detect(CORE, '/core/');
+    assert(site.read()[NEWS]?.supported === true && site.read()[CORE]?.supported === true,
+      'slow root load: the other installs store their answers meanwhile');
+    release();
+    await rootLoad;
+    map = site.read();
+    assert(map[NEWS]?.supported === true && map[CORE]?.supported === true && map[ROOT]?.supported === false,
+      'slow root load: its late write keeps the answers stored in the meantime');
+
+    // The other writers of this entry get the same treatment. Each case arms
+    // a hold on the next read of the entry, then starts the writer and a
+    // /news detection together.
+    //
+    // Which read the hold catches depends on the code under test. A writer
+    // that reads the entry directly, as these two did before, reads first and
+    // sits between its read and its write while /news stores its answer; its
+    // stale write then erases that answer, and the assertion fails. On the
+    // current code the writer's read runs on the write queue a moment later,
+    // so the hold lands on the /news detection's first read instead. The
+    // writer finishes, /news resumes on release, and its answer must be
+    // stored.
+    site = open(seeded({ isLoggedIn: true }));
+    release = site.holdNextRead();
+    site.send({ type: 'WP_LOGIN_HINT', loggedIn: false }, site.sender('/'));
+    let newsLoad = site.detect(NEWS, '/news/');
+    await pause();
+    release();
+    await newsLoad;
+    await settle();
+    assert(site.read()[NEWS]?.supported === true, 'login hint overlapping a probe: the answer survives the hint\'s write');
+
+    site = open(seeded({}));
+    release = site.holdNextRead();
+    site.send({ type: 'POPUP_DETECTION_RESOLVED', origin: ORIGIN, isWordPress: true, isLoggedIn: false }, POPUP_SENDER);
+    newsLoad = site.detect(NEWS, '/news/');
+    await pause();
+    release();
+    await newsLoad;
+    await settle();
+    assert(site.read()[NEWS]?.supported === true, 'popup resolution overlapping a probe: the answer survives its write');
+
+    // Two probes of one base finishing in reverse order. The older handler's
+    // probe is slow and says no; the newer one says yes and finishes first.
+    // The older answer must not replace the newer one, or a stale "no" would
+    // stay cached for a week.
+    site = open(null);
+    let releaseOlder;
+    site.script(async () => {
+      await new Promise((r) => { releaseOlder = r; });
+      return { supported: false };
+    });
+    site.script(async () => ({ supported: true }));
+    const olderLoad = site.detect(NEWS, '/news/');
+    await pause();
+    await site.detect(NEWS, '/news/hello/');
+    const newer = site.read()[NEWS];
+    assert(site.probed.length === 2 && newer?.supported === true, 'reverse completion: the newer probe is stored first');
+    releaseOlder();
+    await olderLoad;
+    const after = site.read()[NEWS];
+    assert(after?.supported === true && after.checkedAt === newer.checkedAt,
+      'reverse completion: the older probe finishing last does not replace the newer answer');
   }
 
   console.log(`\n${failures === 0 ? 'Background storage tests passed.' : failures + ' failure(s).'}`);

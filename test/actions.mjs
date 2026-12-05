@@ -916,5 +916,95 @@ console.log('\n[50] a resolved nonce is tagged with its source origin across a t
 		'the nonce carries its source origin so a navigated receiver can reject it');
 }
 
+console.log('\n[53] random-post — ?random=1 off the install base, current tab or a new one (#129)');
+{
+	const run = async (args) => {
+		const calls = [];
+		let closed = 0;
+		const chrome = {
+			tabs: {
+				update: async ({ url }) => { calls.push({ via: 'update', url }); },
+				create: async ({ url }) => { calls.push({ via: 'create', url }); },
+			},
+			runtime: { sendMessage: async () => {} },
+		};
+		const libCtx53 = {};
+		new Function('globalThis', readFileSync(join(__dirname, '..', 'lib', 'my-sites.js'), 'utf8'))(libCtx53);
+		const loader = new Function('chrome', 'window', 'navigator', `${actionsSrc}\nreturn { runAction, randomPostUrl };`);
+		const { runAction, randomPostUrl } = loader(
+			chrome, { close: () => { closed++; }, WPRest: null, WPMySites: libCtx53.WPMySites }, { vendor: '' },
+		);
+		await runAction('random-post', args);
+		return { calls, closed, randomPostUrl };
+	};
+
+	let r = await run({ origin: 'https://example.com', url: 'https://example.com/about/' });
+	assert(r.calls.length === 1 && r.calls[0].url === 'https://example.com/?random=1',
+		'root install: navigates to /?random=1');
+	assert(r.calls[0].via === 'update' && r.closed === 1, 'plain click reuses the current tab and closes the popup');
+
+	r = await run({
+		origin: 'https://www.example.com',
+		baseUrl: 'https://www.example.com/en-us/research',
+		url: 'https://www.example.com/en-us/research/about/',
+		newTab: true,
+	});
+	assert(r.calls[0].url === 'https://www.example.com/en-us/research/?random=1',
+		'subdirectory install: the target carries the full install base');
+	assert(r.calls[0].via === 'create', 'new-tab intent opens a new tab');
+
+	assert(r.randomPostUrl('https://example.com/blog') === 'https://example.com/blog/?random=1',
+		'randomPostUrl builds the same target from an install base');
+
+	// The row looks its answer up under the canonical base (see [55]), so the
+	// click must open that same base. A base spelled with a trailing slash
+	// opens /news/?random=1, never /news//?random=1, in both click paths.
+	r = await run({ origin: 'https://example.org', baseUrl: 'https://example.org/news/', url: 'https://example.org/news/hello/' });
+	assert(r.calls[0].via === 'update' && r.calls[0].url === 'https://example.org/news/?random=1',
+		'trailing-slash base, current tab: opens the canonical base');
+	r = await run({ origin: 'https://example.org', baseUrl: 'https://example.org/news/', url: 'https://example.org/news/hello/', newTab: true });
+	assert(r.calls[0].via === 'create' && r.calls[0].url === 'https://example.org/news/?random=1',
+		'trailing-slash base, new tab: opens the canonical base');
+	// A base that is not on the page's origin is never a link target.
+	r = await run({ origin: 'https://example.org', baseUrl: 'https://elsewhere.example/news', url: 'https://example.org/' });
+	assert(r.calls[0].url === 'https://example.org/?random=1', 'cross-origin base: the link stays on the page\'s origin');
+}
+
+console.log('\n[55] random-post — the row needs this install\'s support, loaded prefs, and the options-page setting (#129)');
+{
+	const mySitesSrc55 = readFileSync(join(__dirname, '..', 'lib', 'my-sites.js'), 'utf8');
+	const libCtx55 = {};
+	new Function('globalThis', mySitesSrc55)(libCtx55);
+	const loader = new Function('chrome', 'window', 'navigator', `${actionsSrc}\nreturn { showRandomPost };`);
+	const { showRandomPost } = loader({}, { WPRest: null, WPMySites: libCtx55.WPMySites }, { vendor: '' });
+	const ORIGIN = 'https://example.org';
+	const NEWS = `${ORIGIN}/news`;
+	// The background's answers for one origin, shaped like wordpress.org: the
+	// root install does not redirect, the install under /news does.
+	const ANSWERS = { [ORIGIN]: { supported: false, checkedAt: 1 }, [NEWS]: { supported: true, checkedAt: 1 } };
+	const ON = { randomPostEnabled: true };
+	const OFF = { randomPostEnabled: false };
+	const show = (baseUrl, { prefs = ON, ready = true, answers = ANSWERS } = {}) =>
+		showRandomPost(answers, ORIGIN, baseUrl, prefs, ready);
+
+	assert(show(NEWS) === true, 'supported install, setting on: row shows');
+	assert(show(NEWS, { prefs: {} }) === true, 'supported install, setting never stored: on by default');
+	assert(show(NEWS, { prefs: OFF }) === false, 'supported install, setting off: row hidden');
+	// Before the stored prefs are read the hook reports its defaults (on), so
+	// the row waits: a user who turned it off must never see it flash in.
+	assert(show(NEWS, { ready: false }) === false, 'prefs not read yet: row waits');
+
+	// The answer belongs to the install the row would link to, not the origin.
+	assert(show(ORIGIN) === false, 'unsupported install on the same origin: row hidden');
+	assert(show(`${ORIGIN}/shop`) === false, 'install with no answer yet: row hidden');
+	assert(show(`${NEWS}/`) === true, 'trailing-slash spelling of the base finds the same answer');
+	assert(show(null) === false, 'page with no base: the origin\'s own answer is used');
+	assert(show(null, { answers: { [ORIGIN]: { supported: true, checkedAt: 1 } } }) === true,
+		'page with no base on a supported root install: row shows');
+	assert(show('https://elsewhere.example/news') === false, 'a base on another origin never borrows an answer');
+	assert(show(NEWS, { answers: null }) === false && show(NEWS, { answers: {} }) === false,
+		'no answers stored: row hidden');
+}
+
 console.log(`\n${failures === 0 ? 'Popup action tests passed.' : failures + ' failure(s).'}`);
 process.exit(failures === 0 ? 0 : 1);

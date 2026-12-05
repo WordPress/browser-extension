@@ -204,6 +204,27 @@
     }
   }
 
+  // Did a `?random=1` probe land on a post? WordPress 7.2+ answers a random
+  // content request with a 302 to a randomly selected post (#129); an older
+  // install, or one with the wp_enable_random_content_redirect filter off,
+  // ignores the unknown query var and serves the home page with no redirect.
+  // Supported only when the request was redirected to a same-origin document
+  // other than the home page that no longer carries `random`: a canonical
+  // redirect that keeps the query var (trailing slash, language prefix) is
+  // not a random post. A permalink filtered onto another site is refused too;
+  // this is a capability hint, so it fails closed.
+  function isRandomPostResponse(res, home) {
+    if (!res || !res.ok || !res.redirected || !res.url) return false;
+    try {
+      const final = new URL(res.url, home.href);
+      return final.origin === home.origin
+        && !final.searchParams.has('random')
+        && !(final.pathname === home.pathname && final.search === '');
+    } catch (_) {
+      return false;
+    }
+  }
+
   // A nonce the popup resolved is bound to the origin it was read from. The
   // popup captures the active tab once, then awaits a MAIN-world read and maybe
   // a profile.php fetch before messaging back — the tab can navigate in that
@@ -319,6 +340,40 @@
           sendResponse({ host });
         })
         .catch(() => sendResponse({ host: null }));
+      return true;
+    }
+
+    if (msg.type === 'RESOLVE_RANDOM_SUPPORT') {
+      // Random content redirects have no discovery signal (no link tag, REST
+      // field, or header on ordinary pages), so probe the install's home with
+      // the `random` query var. The query-var form works on every permalink
+      // structure and whatever the translated /random/ base is. HEAD keeps
+      // both hops (the 302 and the post it lands on) body-free. `supported`
+      // is null when the probe itself failed, so the background keeps what
+      // it had rather than caching a network blip as "unsupported".
+      //
+      // The background names the install base and files the answer under it,
+      // so the probe goes to exactly that base. One origin can hold installs
+      // that differ. A base that is missing, malformed, or not on this
+      // document's origin (the tab navigated since the request was sent) is
+      // not probed: null, so nothing is cached for it.
+      let home = null;
+      try {
+        if (typeof msg.base === 'string' && msg.base) home = new URL(`${msg.base}/`);
+      } catch (_) { /* malformed base: treated as missing */ }
+      if (!home || home.origin !== location.origin || home.protocol !== location.protocol) {
+        sendResponse({ supported: null });
+        return true;
+      }
+      const target = new URL(home.href);
+      target.searchParams.set('random', '1');
+      fetch(target.href, {
+        method: 'HEAD',
+        credentials: 'include',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      })
+        .then((res) => sendResponse({ supported: isRandomPostResponse(res, home) }))
+        .catch(() => sendResponse({ supported: null }));
       return true;
     }
 

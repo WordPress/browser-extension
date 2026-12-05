@@ -6,6 +6,7 @@ import {
 	dashboard,
 	key,
 	keyboardReturn,
+	shuffle,
 } from '@wordpress/icons';
 import { Header } from './Header';
 import { ActionRow } from './ActionRow';
@@ -15,10 +16,10 @@ import { NewContent } from './NewContent';
 import { SiteInfoPanel } from './SiteInfoPanel';
 import { usePrefs } from '../hooks/usePrefs';
 import { useCurrentUser } from '../hooks/useCurrentUser';
-import { runAction, applyAdminBarPref, requestRestEditUrl, requestTemplateEditUrl } from '../lib/actions';
+import { runAction, applyAdminBarPref, requestRestEditUrl, requestTemplateEditUrl, showRandomPost } from '../lib/actions';
 import { editLabel, editDisabledLabel, postTypeLabel } from '../lib/labels';
 
-export function DetectedView({ result, host }) {
+export function DetectedView({ result, host, randomByBase = null }) {
 	const { detection, origin, url } = result;
 	const ctx = detection.context || {};
 	// Path-aware install base — carries any subdirectory prefix so every
@@ -30,7 +31,10 @@ export function DetectedView({ result, host }) {
 	const isLoggedIn = !!ctx.isLoggedIn;
 	const hostname = useMemo(() => new URL(origin).hostname, [origin]);
 	const isWpAdmin = useMemo(() => /\/wp-admin(\/|$)/.test(new URL(url).pathname), [url]);
-	const [prefs] = usePrefs(origin);
+	const [prefs, , prefsReady] = usePrefs(origin);
+	// This install's support (the background's probe of this base) plus the
+	// options-page setting.
+	const showRandom = showRandomPost(randomByBase, origin, baseUrl, prefs, prefsReady);
 	// Fetched once here and shared with the header's role label and the
 	// capability gates below, so the popup makes a single users/me request.
 	// baseUrl is threaded so the nonce-fetch fallback respects a subdirectory
@@ -74,10 +78,10 @@ export function DetectedView({ result, host }) {
 					isWpAdmin ? (
 						<WpAdminActions ctx={ctx} origin={origin} baseUrl={baseUrl} url={url} user={user} />
 					) : (
-						<FrontendLoggedInActions ctx={ctx} origin={origin} baseUrl={baseUrl} url={url} user={user} />
+						<FrontendLoggedInActions ctx={ctx} origin={origin} baseUrl={baseUrl} url={url} user={user} showRandom={showRandom} />
 					)
 				) : (
-					<LoggedOutActions origin={origin} baseUrl={baseUrl} url={url} />
+					<LoggedOutActions origin={origin} baseUrl={baseUrl} url={url} showRandom={showRandom} />
 				)}
 			</Section>
 			{isLoggedIn && ctx.newContentItems?.length > 0 && (
@@ -214,7 +218,7 @@ function useEditShortcutHint() {
 	return hint;
 }
 
-function FrontendLoggedInActions({ ctx, origin, baseUrl, url, user }) {
+function FrontendLoggedInActions({ ctx, origin, baseUrl, url, user, showRandom }) {
 	const [prefs, savePref, prefsReady] = usePrefs(origin);
 	const { editUrl, resolving, isBlockTheme } = useEditUrlResolution(ctx, origin);
 	const adminEnabled = useAdminEnabled(ctx, user);
@@ -260,11 +264,12 @@ function FrontendLoggedInActions({ ctx, origin, baseUrl, url, user }) {
 				onNewTab={() => runAction('admin', { origin, baseUrl, url, newTab: true })}
 			/>
 			<AdminBarSection ctx={ctx} origin={origin} baseUrl={baseUrl} prefs={prefs} prefsReady={prefsReady} onToggle={toggleAdminBar} />
+			{showRandom && <RandomPostRow origin={origin} baseUrl={baseUrl} url={url} />}
 		</>
 	);
 }
 
-function LoggedOutActions({ origin, baseUrl, url }) {
+function LoggedOutActions({ origin, baseUrl, url, showRandom }) {
 	return (
 		<>
 			<ActionRow
@@ -279,7 +284,27 @@ function LoggedOutActions({ origin, baseUrl, url }) {
 				onClick={() => runAction('login-return', { origin, baseUrl, url })}
 				onNewTab={() => runAction('login-return', { origin, baseUrl, url, newTab: true })}
 			/>
+			{showRandom && <RandomPostRow origin={origin} baseUrl={baseUrl} url={url} />}
 		</>
+	);
+}
+
+// WordPress 7.2+ random content redirect (#129). Front-end only, for readers
+// and editors alike: it is a way to explore a site's archive, not an admin
+// shortcut. Always the last row of its action set, below the site's own
+// actions. Shown only once the background's probe confirmed this install
+// redirects `?random=1`, so it never lands on a plain home page, and only
+// while the options-page setting is on (see showRandomPost). No Copy URL
+// button: the link is the same `?random=1` on every site and names no post,
+// so there is nothing specific to copy.
+function RandomPostRow({ origin, baseUrl, url }) {
+	return (
+		<ActionRow
+			icon={shuffle}
+			label={chrome.i18n.getMessage('random_post') /* "Random Post" */}
+			onClick={() => runAction('random-post', { origin, baseUrl, url })}
+			onNewTab={() => runAction('random-post', { origin, baseUrl, url, newTab: true })}
+		/>
 	);
 }
 

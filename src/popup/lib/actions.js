@@ -60,6 +60,40 @@ function isSameOriginResponse(resUrl, expectedOrigin) {
 	}
 }
 
+// WordPress 7.2+ random content redirect (#129). The `random` query var
+// rather than the /random/ path: it works on every permalink structure,
+// plain included, and doesn't depend on the base, which is translatable and
+// configurable on the Permalinks screen.
+export function randomPostUrl(base) {
+	return `${base}/?random=1`;
+}
+
+// Whether the popup shows the Random Post row for the install at `baseUrl`.
+//
+// The install must support the redirect. The background keeps one probe
+// answer per install base (`randomByBase`), because one origin can hold
+// installs that differ: wordpress.org answers 404 at its root and redirects
+// under /news/. The lookup uses the same canonical form the background keys
+// by, and falls back to the origin. An install with no answer yet is hidden.
+//
+// The browser-wide setting on the options page must also be on, which is the
+// default. The row waits for the stored prefs to be read, because the hook
+// reports its defaults (on) until then and a row the user turned off must
+// never flash in.
+export function showRandomPost(randomByBase, origin, baseUrl, prefs, prefsReady) {
+	if (!prefsReady || prefs?.randomPostEnabled === false) return false;
+	return randomByBase?.[randomPostBase(origin, baseUrl)]?.supported === true;
+}
+
+// The install base the Random Post row belongs to, in the canonical form the
+// background files its answers under (same origin, http(s), no trailing
+// slash), falling back to the origin. The lookup above and the link in
+// runAction both go through here, so a click opens exactly the base whose
+// answer the row was shown for.
+export function randomPostBase(origin, baseUrl) {
+	return window.WPMySites?.sanitizeBaseUrl(baseUrl, origin) || origin;
+}
+
 export async function runAction(action, { origin, baseUrl, url, editUrl, viewUrl, logoutUrl, visitUrl, newTab = false }) {
 	// Path-aware install base for synthesized links (carries any subdirectory
 	// prefix — issue #33). Callers that predate it pass only `origin`; fall
@@ -98,6 +132,9 @@ export async function runAction(action, { origin, baseUrl, url, editUrl, viewUrl
 			break;
 		case 'login-return':
 			target = `${base}/wp-login.php?redirect_to=${encodeURIComponent(url)}`;
+			break;
+		case 'random-post':
+			target = randomPostUrl(randomPostBase(origin, baseUrl));
 			break;
 		// Prefer the admin bar's logout link — it carries the `_wpnonce` that
 		// makes WP skip its "are you sure?" confirmation. (We do our own
