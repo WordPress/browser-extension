@@ -1887,6 +1887,30 @@ async function main() {
       'an article about WordPress is not WordPress');
   }
 
+  // --- 59. Localized extension description fits the App Store limit ----
+  {
+    console.log('\n[59] every locale\'s extension description fits the App Store limit');
+    // App Store Connect rejects an upload when any locale's manifest
+    // description is missing or longer than 112 characters. The Chrome Web
+    // Store allows 132, so a string can pass there and still block the
+    // Safari release. That happened to pt_BR in 1.1.0.
+    const APP_STORE_DESCRIPTION_MAX = 112;
+    const localesDir = path.join(__dirname, '..', '_locales');
+    const locales = fs.readdirSync(localesDir)
+      .filter((l) => fs.existsSync(path.join(localesDir, l, 'messages.json')))
+      .sort();
+    assert(locales.includes('en'), 'the default locale catalog is present');
+    for (const locale of locales) {
+      const messages = JSON.parse(fs.readFileSync(path.join(localesDir, locale, 'messages.json'), 'utf8'));
+      const description = messages.ext_description && messages.ext_description.message;
+      const isString = typeof description === 'string' && description.length > 0;
+      assert(isString, `${locale}: ext_description is a non-empty string`);
+      const length = isString ? description.length : 0;
+      assert(length <= APP_STORE_DESCRIPTION_MAX,
+        `${locale}: ext_description is ${length} characters (App Store limit ${APP_STORE_DESCRIPTION_MAX})`);
+    }
+  }
+
   console.log(`\n${failures === 0 ? 'All tests passed.' : failures + ' failure(s).'}`);
   process.exit(failures === 0 ? 0 : 1);
 }

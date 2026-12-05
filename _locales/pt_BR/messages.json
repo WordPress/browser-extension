@@ -8,8 +8,8 @@
     "description": "Short name shown where space is limited"
   },
   "ext_description": {
-    "message": "Acesso rápido a seus sites WordPress, edição de conteúdo e ferramentas de desenvolvedor. Esconda a barra de admin.",
-    "description": "Extension description shown in the browser's extension store and management pages. The Chrome Web Store shows it as the listing summary and enforces a 132-character limit."
+    "message": "Acesso rápido a sites WordPress, edição de conteúdo e ferramentas de desenvolvedor. Esconda a barra de admin.",
+    "description": "Extension description shown in the browser's extension store and management pages. The App Store rejects more than 112 characters. The Chrome Web Store shows it as the listing summary and allows up to 132."
   },
   "ext_action_title": {
     "message": "Extensão de Navegador do WordPress",

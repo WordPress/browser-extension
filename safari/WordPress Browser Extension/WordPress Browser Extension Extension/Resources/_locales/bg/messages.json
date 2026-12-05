@@ -9,7 +9,7 @@
   },
   "ext_description": {
     "message": "Бърз достъп до WordPress сайтове, редакция на съдържание и инструменти за разработчици. Скрийте админ лентата.",
-    "description": "Extension description shown in the browser's extension store and management pages. The Chrome Web Store shows it as the listing summary and enforces a 132-character limit."
+    "description": "Extension description shown in the browser's extension store and management pages. The App Store rejects more than 112 characters. The Chrome Web Store shows it as the listing summary and allows up to 132."
   },
   "ext_action_title": {
     "message": "WordPress Browser Extension",
