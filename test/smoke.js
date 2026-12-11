@@ -1232,6 +1232,15 @@ async function main() {
     const popupCss = fs.readFileSync(path.join(root, 'dist/popup.css'), 'utf8');
     assert(/color-scheme:\s*light dark/.test(popupCss),
       'compiled dist/popup.css carries the color-scheme declaration');
+    // Firefox caps the popup at 600px tall and scrolls the viewport. With html
+    // pinned to overflow: hidden, content past the cap could not be reached by
+    // hand there. The compiled CSS lets the viewport scroll in Firefox only:
+    // -moz-appearance is a Gecko-only property, so Chrome and Safari never
+    // match the block, and the unscoped rule keeps its pin for Chrome.
+    assert(/@supports\s*\(-moz-appearance:\s*none\)\s*\{\s*html\s*\{[^}]*overflow:\s*hidden auto/.test(popupCss),
+      'compiled dist/popup.css lets the viewport scroll in Firefox only');
+    assert(/(^|\})html\{[^}]*overflow:hidden[;}]/.test(popupCss),
+      'the unscoped html rule still pins overflow for Chrome');
     const SAFARI_RES = 'safari/WordPress Browser Extension/WordPress Browser Extension Extension/Resources';
     for (const f of ['popup/popup.html', 'dist/popup.css']) {
       const rootCopy = fs.readFileSync(path.join(root, f), 'utf8');
