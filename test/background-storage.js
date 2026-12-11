@@ -143,8 +143,14 @@ function loadBackground(storage, overrides = {}) {
     },
   };
 
+  // importScripts is a service-worker global (Chrome, Safari). A test passes
+  // `importScripts: undefined` to model Firefox, which runs background.js as
+  // an event page where that global does not exist.
+  const importScriptsArg = Object.prototype.hasOwnProperty.call(overrides, 'importScripts')
+    ? overrides.importScripts
+    : () => {};
   new Function('globalThis', 'chrome', 'importScripts', 'WPMySites', 'WPRest', 'WPDetect', backgroundSrc)(
-    {}, chromeStub, () => {}, libCtx.WPMySites, libCtx.WPRest, libCtx.WPDetect,
+    {}, chromeStub, importScriptsArg, libCtx.WPMySites, libCtx.WPRest, libCtx.WPDetect,
   );
 
   assert(listeners.message.length === 1, 'background registered one onMessage listener');
@@ -1310,6 +1316,45 @@ async function main() {
     const after = site.read()[NEWS];
     assert(after?.supported === true && after.checkedAt === newer.checkedAt,
       'reverse completion: the older probe finishing last does not replace the newer answer');
+  }
+
+  // --- 61. Firefox: background.js loads without importScripts -------------
+  {
+    console.log('\n[61] Firefox event page: background.js loads without importScripts; the worker import list matches the packaged one');
+    const { importedScripts } = require('../scripts/verify-package.js');
+    const parsed = importedScripts(path.join(__dirname, '..'), 'background.js');
+
+    // Service worker (Chrome, Safari): the helpers load through importScripts.
+    // The list the worker really asks for must equal the list the packaging
+    // scripts read from the source, because the Firefox manifest is built
+    // from that parsed list. A helper missing there would load in Chrome and
+    // be absent in Firefox.
+    const asked = [];
+    loadBackground(makeStorage({}), { importScripts: (...files) => { asked.push(...files); } });
+    assert(asked.length > 0, 'service worker: background.js imports its helpers');
+    assert(JSON.stringify(asked) === JSON.stringify(parsed),
+      `service worker: imported files equal the parsed list (asked: ${asked.join(', ')}; parsed: ${parsed.join(', ')})`);
+
+    // Event page (Firefox): importScripts does not exist. The manifest has
+    // already loaded the helpers, so background.js must start without it.
+    let loaded = null;
+    let loadError = null;
+    const storage = makeStorage({});
+    try {
+      loaded = loadBackground(storage, { importScripts: undefined });
+    } catch (err) {
+      loadError = err;
+    }
+    assert(loadError === null, `event page: background.js loads without importScripts (${loadError ? loadError.message : 'ok'})`);
+    if (loaded) {
+      // The helpers are reachable: a pref write goes through the same queue.
+      const res = await loaded.send(
+        { type: 'MUTATE_PREF', ns: '_global', key: 'siteInfoEnabled', value: true }, OPTIONS_SENDER,
+      );
+      await settle();
+      assert(res?.ok === true && storage.read(PREFS_KEY)?._global?.siteInfoEnabled === true,
+        'event page: a preference write works');
+    }
   }
 
   console.log(`\n${failures === 0 ? 'Background storage tests passed.' : failures + ' failure(s).'}`);

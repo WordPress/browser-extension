@@ -17,7 +17,8 @@
     "lint": "eslint .",
     "start": "cross-env NODE_ENV=development wp-scripts start",
     "build:safari": "npm run build && bash scripts/sync-safari.sh",
-    "package:chrome": "bash scripts/package-chrome.sh"
+    "package:chrome": "bash scripts/package-chrome.sh",
+    "package:firefox": "bash scripts/package-firefox.sh"
   },
   "dependencies": {
     "@wordpress/icons": "^15.4.0",

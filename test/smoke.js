@@ -1911,6 +1911,63 @@ async function main() {
     }
   }
 
+  // --- 60. Firefox package manifest ---------------------------------------
+  {
+    console.log('\n[60] Firefox manifest: background loads as scripts in import order, with the Mozilla settings');
+    const os = require('os');
+    const { toFirefoxManifest } = require('../scripts/firefox-manifest.js');
+    const { importedScripts, collectReferenced, verify } = require('../scripts/verify-package.js');
+    const root = path.join(__dirname, '..');
+    const repoManifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+    const before = JSON.stringify(repoManifest);
+    const imports = importedScripts(root, 'background.js');
+    const firefox = toFirefoxManifest(repoManifest, imports);
+
+    // Firefox does not run extension service workers. It loads the files in
+    // background.scripts, in order, as one event page. The helpers must come
+    // first and background.js last.
+    assert(['lib/my-sites.js', 'lib/rest.js', 'lib/detect.js'].every((f) => imports.includes(f)),
+      `every helper background.js uses is read from its import call (read: ${imports.join(', ') || 'none'})`);
+    assert(firefox.background.service_worker === undefined, 'the Firefox manifest has no service_worker key');
+    assert(JSON.stringify(firefox.background.scripts) === JSON.stringify([...imports, 'background.js']),
+      'background.scripts lists the imports in order, then background.js');
+
+    const gecko = (firefox.browser_specific_settings || {}).gecko || {};
+    assert(/^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$/.test(gecko.id || ''), 'an add-on ID is set (Mozilla requires one for Manifest V3)');
+    // The popup reads the REST nonce with world: 'MAIN' (Firefox 128+). The
+    // data collection declaration needs Firefox 140.
+    assert(parseInt(gecko.strict_min_version, 10) >= 140,
+      `minimum Firefox version covers the APIs in use (is: ${gecko.strict_min_version})`);
+    assert(JSON.stringify(gecko.data_collection_permissions) === JSON.stringify({ required: ['none'] }),
+      'data collection is declared as none');
+
+    const others = (m) => {
+      const copy = { ...m };
+      delete copy.background;
+      delete copy.browser_specific_settings;
+      return JSON.stringify(copy);
+    };
+    assert(others(firefox) === others(repoManifest), 'every other manifest key matches the repo manifest');
+    assert(JSON.stringify(repoManifest) === before, 'the repo manifest object is not changed');
+
+    let refused = false;
+    try { toFirefoxManifest(repoManifest, []); } catch (_) { refused = true; }
+    assert(refused, 'an empty import list is refused, so a parse failure cannot ship a background page without its helpers');
+
+    // The package check follows background.scripts, so a helper missing from
+    // the Firefox package fails the build.
+    const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'wpbe-firefox-'));
+    try {
+      fs.writeFileSync(path.join(stage, 'manifest.json'), JSON.stringify(firefox));
+      const refs = collectReferenced(stage);
+      const missing = verify(stage);
+      assert(firefox.background.scripts.every((f) => refs.includes(f)), 'verify-package tracks every background.scripts file');
+      assert(firefox.background.scripts.every((f) => missing.includes(f)), 'verify-package reports a missing background.scripts file');
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true });
+    }
+  }
+
   console.log(`\n${failures === 0 ? 'All tests passed.' : failures + ' failure(s).'}`);
   process.exit(failures === 0 ? 0 : 1);
 }

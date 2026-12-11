@@ -10,20 +10,29 @@
  *   - Maintain the user's "My Sites" list (auto-add on fresh login)
  */
 
-// Pure My Sites store helpers, attached to globalThis.WPMySites — shared with
-// the popup, which loads the same file as a classic script.
-importScripts('lib/my-sites.js');
-
-// REST helpers (globalThis.WPRest). The edit-this-page keyboard shortcut reuses
-// resolveEditUrlSync from here rather than maintaining a second copy of the
-// admin-URL priority chain and its same-origin guard.
-importScripts('lib/rest.js');
-
-// Detection helpers (globalThis.WPDetect). The My Sites gate re-derives
-// install bases with deriveBase rather than keeping a second copy of the
-// admin-pathname and REST-root rules (see evidenceBackedBase). detect.js is
-// browser-API-free by design, so it loads in the worker as-is.
-importScripts('lib/detect.js');
+// Shared helpers, loaded in this order:
+//
+// - lib/my-sites.js: pure My Sites store helpers, attached to
+//   globalThis.WPMySites — shared with the popup, which loads the same file
+//   as a classic script.
+// - lib/rest.js: REST helpers (globalThis.WPRest). The edit-this-page keyboard
+//   shortcut reuses resolveEditUrlSync from here rather than maintaining a
+//   second copy of the admin-URL priority chain and its same-origin guard.
+// - lib/detect.js: detection helpers (globalThis.WPDetect). The My Sites gate
+//   re-derives install bases with deriveBase rather than keeping a second copy
+//   of the admin-pathname and REST-root rules (see evidenceBackedBase).
+//   detect.js is browser-API-free by design, so it loads in the worker as-is.
+//
+// Chrome and Safari run this file as a service worker, and the call below
+// loads the helpers. Firefox runs it as an event page, where that worker
+// global does not exist. The Firefox manifest lists the same files ahead of
+// this one instead (scripts/firefox-manifest.js), so they are already loaded.
+//
+// Keep each path a plain string literal in this one call. The packaging
+// scripts read the list from here (scripts/verify-package.js).
+if (typeof importScripts === 'function') {
+  importScripts('lib/my-sites.js', 'lib/rest.js', 'lib/detect.js');
+}
 
 // Detection results are cached one storage key per origin (wp_cache_<origin>)
 // rather than a single blob, so a page load reads and writes only its own
