@@ -30,7 +30,9 @@ A few extras follow naturally from sitting at the browser level instead of insid
 
 ## Privacy
 
-No telemetry, no analytics, no third-party tracking. The extension does its work locally — reading the page you're on and (when you're signed in as an admin) calling the site's own REST API for theme and plugin information. Nothing leaves your browser for any service outside the WordPress site you're already visiting.
+The extension includes no analytics or telemetry. It detects WordPress in the browser and requests site information from the WordPress site in the current tab.
+
+The popup can load the signed-in user's avatar and the site's icon from their image hosts. When a site uses Gravatar, the avatar URL contains a hash of the user's email address. A CDN-hosted icon URL can identify the site. Opening My Sites can also request icons from saved sites, even while another page is in view. Depending on the browser and its settings, these requests can include cookies for the destination, including a saved site's WordPress login cookie.
 
 ## Install
 
