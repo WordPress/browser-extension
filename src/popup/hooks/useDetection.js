@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { reconcileProbeBase, probeMatchesTab } from '../lib/adminBase';
 import { probePageState } from '../lib/pageProbe';
+import { hasWordPressLoginCookie } from '../lib/actions';
 
 // Poll the content script for live detection until it answers or a short
 // budget elapses. Content scripts inject at document_idle, so a popup opened
@@ -171,16 +172,12 @@ export function useDetection() {
 				// Cookie-API check — for cases where even the live DOM doesn't have
 				// the admin bar (BFCache restore, page-cached HTML for a freshly
 				// authenticated user). Reads the HttpOnly `wordpress_logged_in_<hash>`
-				// cookie that document.cookie can't see.
+				// cookie that document.cookie can't see, from the tab's own cookie
+				// store (a Firefox container tab has its own).
 				let loggedInByCookie = false;
-				if (!result.detection.context.isLoggedIn) {
-					try {
-						const cookies = await chrome.cookies.getAll({ url: tab.url });
-						if (cookies.some((c) => /^wordpress_logged_in_/.test(c.name))) {
-							result.detection.context.isLoggedIn = true;
-							loggedInByCookie = true;
-						}
-					} catch (_) { /* cookies permission unavailable */ }
+				if (!result.detection.context.isLoggedIn && await hasWordPressLoginCookie(tab)) {
+					result.detection.context.isLoggedIn = true;
+					loggedInByCookie = true;
 				}
 
 				if (cancelled) return;

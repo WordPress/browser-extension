@@ -1232,6 +1232,15 @@ async function main() {
     const popupCss = fs.readFileSync(path.join(root, 'dist/popup.css'), 'utf8');
     assert(/color-scheme:\s*light dark/.test(popupCss),
       'compiled dist/popup.css carries the color-scheme declaration');
+    // Firefox caps the popup at 600px tall and scrolls the viewport. With html
+    // pinned to overflow: hidden, content past the cap could not be reached by
+    // hand there. The compiled CSS lets the viewport scroll in Firefox only:
+    // -moz-appearance is a Gecko-only property, so Chrome and Safari never
+    // match the block, and the unscoped rule keeps its pin for Chrome.
+    assert(/@supports\s*\(-moz-appearance:\s*none\)\s*\{\s*html\s*\{[^}]*overflow:\s*hidden auto/.test(popupCss),
+      'compiled dist/popup.css lets the viewport scroll in Firefox only');
+    assert(/(^|\})html\{[^}]*overflow:hidden[;}]/.test(popupCss),
+      'the unscoped html rule still pins overflow for Chrome');
     const SAFARI_RES = 'safari/WordPress Browser Extension/WordPress Browser Extension Extension/Resources';
     for (const f of ['popup/popup.html', 'dist/popup.css']) {
       const rootCopy = fs.readFileSync(path.join(root, f), 'utf8');
@@ -1908,6 +1917,69 @@ async function main() {
       const length = isString ? description.length : 0;
       assert(length <= APP_STORE_DESCRIPTION_MAX,
         `${locale}: ext_description is ${length} characters (App Store limit ${APP_STORE_DESCRIPTION_MAX})`);
+    }
+  }
+
+  // --- 60. Firefox package manifest ---------------------------------------
+  {
+    console.log('\n[60] Firefox manifest: background loads as scripts in import order, with the Mozilla settings');
+    const os = require('os');
+    const { toFirefoxManifest } = require('../scripts/firefox-manifest.js');
+    const { importedScripts, collectReferenced, verify } = require('../scripts/verify-package.js');
+    const root = path.join(__dirname, '..');
+    const repoManifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+    const before = JSON.stringify(repoManifest);
+    const imports = importedScripts(root, 'background.js');
+    const firefox = toFirefoxManifest(repoManifest, imports);
+
+    // Firefox does not run extension service workers. It loads the files in
+    // background.scripts, in order, as one event page. The helpers must come
+    // first and background.js last.
+    assert(['lib/my-sites.js', 'lib/rest.js', 'lib/detect.js'].every((f) => imports.includes(f)),
+      `every helper background.js uses is read from its import call (read: ${imports.join(', ') || 'none'})`);
+    assert(firefox.background.service_worker === undefined, 'the Firefox manifest has no service_worker key');
+    assert(JSON.stringify(firefox.background.scripts) === JSON.stringify([...imports, 'background.js']),
+      'background.scripts lists the imports in order, then background.js');
+
+    const gecko = (firefox.browser_specific_settings || {}).gecko || {};
+    assert(/^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$/.test(gecko.id || ''), 'an add-on ID is set (Mozilla requires one for Manifest V3)');
+    // The popup reads the REST nonce with world: 'MAIN' (Firefox 128+). The
+    // data collection declaration needs Firefox 140.
+    assert(parseInt(gecko.strict_min_version, 10) >= 140,
+      `minimum Firefox version covers the APIs in use (is: ${gecko.strict_min_version})`);
+    // The popup loads the user's avatar, site icons, and My Sites favicons from
+    // the hosts that serve them. Those requests can carry an email hash, an
+    // address that names the site, and the host's own cookies, so "none" is
+    // not true. A change to what the popup loads from other hosts means
+    // revisiting this list.
+    assert(JSON.stringify(gecko.data_collection_permissions)
+      === JSON.stringify({ required: ['personallyIdentifyingInfo', 'browsingActivity', 'websiteContent'] }),
+      'data collection declares what the popup image requests can send');
+
+    const others = (m) => {
+      const copy = { ...m };
+      delete copy.background;
+      delete copy.browser_specific_settings;
+      return JSON.stringify(copy);
+    };
+    assert(others(firefox) === others(repoManifest), 'every other manifest key matches the repo manifest');
+    assert(JSON.stringify(repoManifest) === before, 'the repo manifest object is not changed');
+
+    let refused = false;
+    try { toFirefoxManifest(repoManifest, []); } catch (_) { refused = true; }
+    assert(refused, 'an empty import list is refused, so a parse failure cannot ship a background page without its helpers');
+
+    // The package check follows background.scripts, so a helper missing from
+    // the Firefox package fails the build.
+    const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'wpbe-firefox-'));
+    try {
+      fs.writeFileSync(path.join(stage, 'manifest.json'), JSON.stringify(firefox));
+      const refs = collectReferenced(stage);
+      const missing = verify(stage);
+      assert(firefox.background.scripts.every((f) => refs.includes(f)), 'verify-package tracks every background.scripts file');
+      assert(firefox.background.scripts.every((f) => missing.includes(f)), 'verify-package reports a missing background.scripts file');
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true });
     }
   }
 

@@ -89,6 +89,22 @@ html {
 	overflow: hidden;
 }
 
+/* Firefox caps the popup at 600px tall and scrolls the viewport, not body.
+ * With html pinned to overflow: hidden (above, for Chrome's re-measure),
+ * content past the cap could not be reached by hand there: with Developer
+ * Tools and My Sites both open, the header and the user menu moved off the
+ * top with no way back. Let the viewport scroll in Firefox only.
+ * -moz-appearance is a Gecko-only property, so Chrome and Safari never match
+ * this block. The thin bar is Firefox's counterpart to the slim WebKit bar
+ * below. */
+@supports (-moz-appearance: none) {
+	html {
+		overflow: hidden auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--wpd-border-strong) transparent;
+	}
+}
+
 body {
 	width: var(--wpd-width);
 	background: var(--wpd-bg);

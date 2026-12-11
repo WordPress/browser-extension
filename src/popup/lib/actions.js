@@ -223,6 +223,35 @@ export async function copyToClipboard(text) {
 	}
 }
 
+/**
+ * Cookie store for a tab, as extra details for a chrome.cookies call.
+ *
+ * Firefox gives each container tab its own cookie store and names it on the
+ * tab (`cookieStoreId`). A cookies call that names no store reads the default
+ * store there, which is a different session from the one the tab shows.
+ * A tab that names no store (Chrome) adds nothing, so those calls stay
+ * exactly as they were.
+ */
+export function cookieStoreOf(tab) {
+	return tab && typeof tab.cookieStoreId === 'string' && tab.cookieStoreId
+		? { storeId: tab.cookieStoreId }
+		: {};
+}
+
+/**
+ * Whether the tab's own cookie store holds a WordPress login cookie for the
+ * tab's URL. Reads the HttpOnly `wordpress_logged_in_<hash>` cookie that
+ * document.cookie can't see. Any failure reads as "not signed in".
+ */
+export async function hasWordPressLoginCookie(tab) {
+	try {
+		const cookies = await chrome.cookies.getAll({ url: tab.url, ...cookieStoreOf(tab) });
+		return cookies.some((c) => /^wordpress_logged_in_/.test(c.name));
+	} catch (_) {
+		return false; // cookies permission unavailable
+	}
+}
+
 const WP_COOKIE_PATTERNS = [/^wordpress_/, /^wp-settings-/, /^wp_/];
 const isWpCookie = (name) => WP_COOKIE_PATTERNS.some((re) => re.test(name));
 
@@ -233,6 +262,18 @@ async function clearSiteData(origin) {
 	// storage clear to a different tab.
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 	const tabId = tab && tab.id != null ? tab.id : null;
+	// No tab to act on (closed since the confirmation): stop before any
+	// cookie work. Without the tab there is no cookie store to name, and an
+	// unscoped call would clear the same site's cookies in the default store
+	// when the tab was a Firefox container tab.
+	if (tabId == null) {
+		window.close();
+		return;
+	}
+	// The store the tab itself uses. In a Firefox container tab that is the
+	// container's store; without it the calls below would list and remove the
+	// same site's cookies in the default store instead.
+	const store = cookieStoreOf(tab);
 
 	// 1. Remove cookies scoped to this exact host, except WordPress auth.
 	//
@@ -244,12 +285,12 @@ async function clearSiteData(origin) {
 	// site" should do. We filter to host-only cookies whose stored domain
 	// matches exactly, leaving parent-domain cookies alone.
 	const parsedUrl = new URL(origin);
-	const allCookies = await chrome.cookies.getAll({ domain: parsedUrl.hostname });
+	const allCookies = await chrome.cookies.getAll({ domain: parsedUrl.hostname, ...store });
 	const removePromises = allCookies
 		.filter((c) => c.hostOnly && c.domain === parsedUrl.hostname && !isWpCookie(c.name))
 		.map((c) => {
 			const cookieUrl = `${c.secure ? 'https' : 'http'}://${c.domain}${c.path}`;
-			return chrome.cookies.remove({ url: cookieUrl, name: c.name });
+			return chrome.cookies.remove({ url: cookieUrl, name: c.name, ...store });
 		});
 	await Promise.all(removePromises);
 

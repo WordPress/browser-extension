@@ -41,6 +41,9 @@ function fromManifest(manifest) {
     if (isLocalRef(r)) refs.add(norm(r));
   };
   if (manifest.background?.service_worker) add(manifest.background.service_worker);
+  // The Firefox package loads the background as an ordered script list
+  // instead of a service worker (see scripts/firefox-manifest.js).
+  (manifest.background?.scripts || []).forEach(add);
   for (const cs of manifest.content_scripts || []) {
     (cs.js || []).forEach(add);
     (cs.css || []).forEach(add);
@@ -58,7 +61,8 @@ function fromManifest(manifest) {
   return refs;
 }
 
-// importScripts('a', 'b') in a (service-worker) file → referenced files.
+// importScripts('a', 'b') in a (service-worker) file → referenced files, in
+// the order the file names them.
 function fromImportScripts(dir, file) {
   const refs = new Set();
   const full = path.join(dir, file);
@@ -120,4 +124,8 @@ if (require.main === module) {
   console.log(`✓ package integrity: all ${refs.length} referenced runtime files present in ${dir}`);
 }
 
-module.exports = { collectReferenced, verify };
+// The files `file` loads through importScripts, in order. The Firefox manifest
+// is built from this list (scripts/firefox-manifest.js).
+const importedScripts = (dir, file) => [...fromImportScripts(dir, file)];
+
+module.exports = { collectReferenced, verify, importedScripts };

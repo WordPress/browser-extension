@@ -58,6 +58,10 @@ function makeHarness({
 	origin = 'https://site-a.example',
 	originAfterCookieWork = null,
 	tabId = 7,
+	cookieStoreId,
+	queryResult = null,
+	cookieList = null,
+	cookiesFail = false,
 	closeTabBeforeExecute = false,
 	closeTabBeforeReload = false,
 } = {}) {
@@ -67,6 +71,9 @@ function makeHarness({
 		sessionCleared: 0,
 		reloadedTabIds: [],
 		removedCookies: [],
+		getAllDetails: [],
+		removeDetails: [],
+		windowClosed: 0,
 	};
 	let currentOrigin = origin;
 
@@ -74,7 +81,8 @@ function makeHarness({
 		tabs: {
 			query: async () => {
 				calls.queries++;
-				return [{ id: tabId, url: `${currentOrigin}/` }];
+				if (queryResult) return queryResult;
+				return [{ id: tabId, url: `${currentOrigin}/`, ...(cookieStoreId ? { cookieStoreId } : {}) }];
 			},
 			reload: async (id) => {
 				if (closeTabBeforeReload) throw new Error('No tab with id');
@@ -82,16 +90,20 @@ function makeHarness({
 			},
 		},
 		cookies: {
-			getAll: async () => {
+			getAll: async (details) => {
+				calls.getAllDetails.push(details);
+				if (cookiesFail) throw new Error('cookies permission unavailable');
 				if (originAfterCookieWork) currentOrigin = originAfterCookieWork;
+				if (cookieList) return cookieList;
 				return [
 					{ name: 'sess', hostOnly: true, domain: 'site-a.example', path: '/', secure: true },
 					{ name: 'wordpress_logged_in_abc', hostOnly: true, domain: 'site-a.example', path: '/', secure: true },
 					{ name: 'parent', hostOnly: false, domain: '.example', path: '/', secure: true },
 				];
 			},
-			remove: async ({ name }) => {
-				calls.removedCookies.push(name);
+			remove: async (details) => {
+				calls.removeDetails.push(details);
+				calls.removedCookies.push(details.name);
 			},
 		},
 		scripting: {
@@ -113,11 +125,22 @@ function makeHarness({
 		},
 	};
 
-	const windowStub = { close: () => {}, WPRest: null };
-	const loader = new Function('chrome', 'window', 'navigator', `${actionsSrc}\nreturn { runAction };`);
-	const { runAction } = loader(chrome, windowStub, { vendor: 'Test' });
+	const windowStub = { close: () => { calls.windowClosed++; }, WPRest: null };
+	const loader = new Function('chrome', 'window', 'navigator', `${actionsSrc}
+return { runAction, hasLoginCookie: typeof hasWordPressLoginCookie === 'function' ? hasWordPressLoginCookie : null };`);
+	const { runAction, hasLoginCookie } = loader(chrome, windowStub, { vendor: 'Test' });
 
-	return { runAction, calls, origin };
+	return { runAction, hasLoginCookie, calls, origin };
+}
+
+// The detection hook imports hasWordPressLoginCookie from actions.js. The hook
+// tests strip imports and pass collaborators in, so they get the REAL helper,
+// evaluated against that test's own chrome stub.
+function loginCookieHelperFor(chrome) {
+	return new Function(
+		'chrome', 'window', 'navigator',
+		`${actionsSrc}\nreturn hasWordPressLoginCookie;`,
+	)(chrome, { close: () => {}, WPRest: null }, { vendor: 'Test' });
 }
 
 console.log('\n[24] clear-data — stable tab and origin');
@@ -483,10 +506,10 @@ console.log('\n[46] useDetection orchestration: probe confirmation gates the pus
 
 	const TAB = 'https://www.example.com/wp-admin/post.php?post=1&action=edit';
 
-	const run = async ({ docUrl, probeThrows = false }) => {
+	const run = async ({ docUrl, probeThrows = false, adminBar = true, cookieStoreId }) => {
 		const dom = new JSDOM(
 			'<html><body class="wp-admin wp-core-ui"><div id="wpwrap">'
-			+ '<div id="wpadminbar"></div></div></body></html>',
+			+ (adminBar ? '<div id="wpadminbar"></div>' : '') + '</div></body></html>',
 			{ url: docUrl },
 		);
 		const probePageState = new Function(
@@ -494,9 +517,10 @@ console.log('\n[46] useDetection orchestration: probe confirmation gates the pus
 		)(dom.window.document, dom.window.location);
 		const tabMsgs = [];
 		const pushes = [];
+		const cookieCalls = [];
 		const chrome = {
 			tabs: {
-				query: async () => [{ id: 7, url: TAB }],
+				query: async () => [{ id: 7, url: TAB, ...(cookieStoreId ? { cookieStoreId } : {}) }],
 				sendMessage: async (id, msg) => { tabMsgs.push(msg.type); return null; },
 			},
 			runtime: {
@@ -518,19 +542,25 @@ console.log('\n[46] useDetection orchestration: probe confirmation gates the pus
 					return [{ result: res }];
 				},
 			},
-			cookies: { getAll: async () => [{ name: 'wordpress_logged_in_abc' }] },
+			cookies: {
+				getAll: async (details) => {
+					cookieCalls.push(details);
+					return [{ name: 'wordpress_logged_in_abc' }];
+				},
+			},
 		};
 		const states = [];
 		const useState = (init) => [init, (s) => states.push(s)];
 		const useEffect = (fn) => { fn(); };
 		const useDetection = new Function(
 			'chrome', 'useState', 'useEffect',
-			'reconcileProbeBase', 'probeMatchesTab', 'probePageState', 'console',
+			'reconcileProbeBase', 'probeMatchesTab', 'probePageState',
+			'hasWordPressLoginCookie', 'console',
 			`${hookSrc}\nreturn useDetection;`,
 		)(
 			chrome, useState, useEffect,
 			helpers46.reconcileProbeBase, helpers46.probeMatchesTab, probePageState,
-			{ error: () => {} },
+			loginCookieHelperFor(chrome), { error: () => {} },
 		);
 		// Test harness: the evaluated hook runs against the stubbed
 		// useState/useEffect above, entirely outside React, so the rule's
@@ -541,7 +571,7 @@ console.log('\n[46] useDetection orchestration: probe confirmation gates the pus
 			await new Promise((resolve) => setTimeout(resolve, 10));
 		}
 		await new Promise((resolve) => setTimeout(resolve, 30));
-		return { tabMsgs, pushes, states };
+		return { tabMsgs, pushes, states, cookieCalls };
 	};
 
 	// Confirmed probe: the resolution is pushed, carrying the base and
@@ -570,6 +600,22 @@ console.log('\n[46] useDetection orchestration: probe confirmation gates the pus
 		'a failed probe skips the credentialed fresh fetch');
 	assert(broken.states.some((s) => s.status === 'detected'),
 		'the popup still renders from captured data when the probe fails');
+
+	// Sign-in cookie lookup and cookie stores. The page shows no admin bar,
+	// so the hook falls back to the cookie lookup. In a Firefox container tab
+	// that lookup must read the tab's own store. This reads the hook's ACTUAL
+	// cookies.getAll call: an unscoped lookup in the hook fails it, whatever
+	// the helper in actions.js does.
+	const ct = await run({ docUrl: TAB, adminBar: false, cookieStoreId: 'firefox-container-1' });
+	assert(ct.cookieCalls.length === 1 && ct.cookieCalls[0].url === TAB
+		&& ct.cookieCalls[0].storeId === 'firefox-container-1',
+		'the hook\'s sign-in cookie lookup reads the container tab\'s own store');
+	assert(ct.states.some((s) => s.status === 'detected' && s.result?.detection?.context?.isLoggedIn === true),
+		'a login cookie in that store shows the popup as signed in');
+	const noStore = await run({ docUrl: TAB, adminBar: false });
+	assert(noStore.cookieCalls.length === 1 && noStore.cookieCalls[0].url === TAB
+		&& !('storeId' in noStore.cookieCalls[0]),
+		'a tab that names no store gets the lookup without a storeId');
 }
 
 console.log('\n[47] a stale negative cache does not shortcut the live poll (#101)');
@@ -658,12 +704,13 @@ console.log('\n[47] a stale negative cache does not shortcut the live poll (#101
 	const useEffect = (fn) => { fn(); };
 	const useDetection = new Function(
 		'chrome', 'useState', 'useEffect',
-		'reconcileProbeBase', 'probeMatchesTab', 'probePageState', 'console',
+		'reconcileProbeBase', 'probeMatchesTab', 'probePageState',
+			'hasWordPressLoginCookie', 'console',
 		`${hookSrc}\nreturn useDetection;`,
 	)(
 		chrome, useState, useEffect,
 		helpers47.reconcileProbeBase, helpers47.probeMatchesTab, probePageState,
-		{ error: () => {} },
+		loginCookieHelperFor(chrome), { error: () => {} },
 	);
 	// Test harness: the evaluated hook runs against the stubbed
 	// useState/useEffect above, entirely outside React, so the rule's
@@ -749,12 +796,13 @@ console.log('\n[48] the poll change stays bounded and scoped');
 		const useEffect = (fn) => { fn(); };
 		const useDetection = new Function(
 			'chrome', 'useState', 'useEffect',
-			'reconcileProbeBase', 'probeMatchesTab', 'probePageState', 'console',
+			'reconcileProbeBase', 'probeMatchesTab', 'probePageState',
+			'hasWordPressLoginCookie', 'console',
 			`${hookSrc}\nreturn useDetection;`,
 		)(
 			chrome, useState, useEffect,
 			helpers48.reconcileProbeBase, helpers48.probeMatchesTab, probePageState,
-			{ error: () => {} },
+			loginCookieHelperFor(chrome), { error: () => {} },
 		);
 		// Test harness: stubbed react, outside any component.
 		// eslint-disable-next-line react-hooks/rules-of-hooks
@@ -1004,6 +1052,86 @@ console.log('\n[55] random-post — the row needs this install\'s support, loade
 	assert(show('https://elsewhere.example/news') === false, 'a base on another origin never borrows an answer');
 	assert(show(NEWS, { answers: null }) === false && show(NEWS, { answers: {} }) === false,
 		'no answers stored: row hidden');
+}
+
+console.log('\n[62] clear-data — a Firefox container tab uses its own cookie store');
+{
+	// Firefox gives each container tab its own cookie store and names it on
+	// the tab. A cookies call that names no store reads the default store, so
+	// the action cleared the same site's cookies in the wrong session.
+	const { runAction, calls, origin } = makeHarness({ cookieStoreId: 'firefox-container-1' });
+	await runAction('clear-data', { origin, url: `${origin}/` });
+	assert(calls.getAllDetails.length === 1 && calls.getAllDetails[0].storeId === 'firefox-container-1',
+		'cookies are listed from the tab\'s own store');
+	assert(calls.removeDetails.length === 1 && calls.removeDetails[0].storeId === 'firefox-container-1',
+		'the cookie is removed from the tab\'s own store');
+	assert(calls.removedCookies.length === 1 && calls.removedCookies[0] === 'sess',
+		'the same cookies are removed as in an ordinary tab');
+}
+{
+	// A tab that names no cookie store (Chrome). The calls must stay as they
+	// were: no storeId key at all.
+	const { runAction, calls, origin } = makeHarness();
+	await runAction('clear-data', { origin, url: `${origin}/` });
+	assert(calls.getAllDetails.length === 1 && !('storeId' in calls.getAllDetails[0]),
+		'no store is named when the tab names none (listing)');
+	assert(calls.removeDetails.length === 1 && !('storeId' in calls.removeDetails[0]),
+		'no store is named when the tab names none (removal)');
+}
+
+console.log('\n[63] login cookie check — reads the tab\'s own cookie store');
+{
+	const url = 'https://site-a.example/';
+	const { hasLoginCookie, calls } = makeHarness();
+	assert(typeof hasLoginCookie === 'function', 'hasWordPressLoginCookie is defined');
+	if (typeof hasLoginCookie === 'function') {
+		assert(await hasLoginCookie({ id: 7, url, cookieStoreId: 'firefox-container-1' }) === true,
+			'a wordpress_logged_in_ cookie counts as signed in');
+		assert(calls.getAllDetails[0].url === url && calls.getAllDetails[0].storeId === 'firefox-container-1',
+			'the container tab\'s own store is read');
+		await hasLoginCookie({ id: 7, url });
+		assert(calls.getAllDetails[1].url === url && !('storeId' in calls.getAllDetails[1]),
+			'no store is named when the tab names none');
+
+		const other = makeHarness({ cookieList: [{ name: 'sess' }, { name: 'wp-settings-1' }] });
+		assert(await other.hasLoginCookie({ id: 7, url }) === false, 'other cookies do not count as signed in');
+		const failing = makeHarness({ cookiesFail: true });
+		assert(await failing.hasLoginCookie({ id: 7, url }) === false, 'a failed cookies call reads as not signed in');
+	}
+}
+
+console.log('\n[64] clear-data — no tab to act on: nothing is cleared');
+{
+	// The active tab can be gone when the action runs, for example a
+	// container tab closed after the confirmation. With no tab there is no
+	// cookie store to name, and an unscoped cookies call would clear the same
+	// site's cookies in the default store. Nothing may be touched.
+	const cases = [
+		['no tab', []],
+		['a tab with no id', [{ url: 'https://site-a.example/', cookieStoreId: 'firefox-container-1' }]],
+	];
+	for (const [label, queryResult] of cases) {
+		const { runAction, calls, origin } = makeHarness({ queryResult });
+		let threw = false;
+		try {
+			await runAction('clear-data', { origin, url: `${origin}/` });
+		} catch (_) {
+			threw = true;
+		}
+		assert(!threw, `${label}: the action settles without throwing`);
+		assert(calls.getAllDetails.length === 0, `${label}: no cookie is listed`);
+		assert(calls.removeDetails.length === 0, `${label}: no cookie is removed`);
+		assert(calls.localCleared === 0 && calls.sessionCleared === 0 && calls.reloadedTabIds.length === 0,
+			`${label}: no storage is cleared and no tab reloads`);
+		assert(calls.windowClosed === 1, `${label}: the popup still closes`);
+	}
+}
+{
+	// A real tab that names no cookie store keeps the existing behavior.
+	const { runAction, calls, origin } = makeHarness();
+	await runAction('clear-data', { origin, url: `${origin}/` });
+	assert(calls.getAllDetails.length === 1 && calls.removedCookies.length === 1 && calls.windowClosed === 1,
+		'a real tab with no cookie store still clears as before');
 }
 
 console.log(`\n${failures === 0 ? 'Popup action tests passed.' : failures + ' failure(s).'}`);
