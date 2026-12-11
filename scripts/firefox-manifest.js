@@ -30,6 +30,28 @@ const FIREFOX_ADDON_ID = 'browser-extension@wordpress.org';
 // popup uses to read the REST nonce.
 const FIREFOX_MIN_VERSION = '140.0';
 
+// The extension sends nothing to its developers. The popup does load images
+// straight from the hosts that serve them, and Mozilla's add-on policy counts
+// any data handled outside the add-on or the browser as transmission. The
+// policy gives no express exception for a site's own data going back to that
+// site, so this list is our reading of it:
+//
+// - personallyIdentifyingInfo: the signed-in user's avatar. When the site uses
+//   Gravatar, the address contains a hash of the account email, which
+//   Gravatar uses as a stable account identifier.
+// - browsingActivity: a CDN-hosted site icon address can contain the
+//   WordPress host name, and opening My Sites can contact saved sites while
+//   an unrelated page is active. Each destination receives only its own
+//   request. The capture does not show any destination receiving the
+//   saved-site list or the address of the unrelated page.
+// - websiteContent: Mozilla's definition includes cookies and request
+//   information. In Firefox 162 these requests carried the destination
+//   host's own cookies, including a saved site's wordpress_logged_in_*
+//   cookie on its favicon request.
+//
+// Test [60] pins this list, so a change here is deliberate.
+const FIREFOX_DATA_TYPES = ['personallyIdentifyingInfo', 'browsingActivity', 'websiteContent'];
+
 function toFirefoxManifest(manifest, imports) {
   const worker = manifest.background && manifest.background.service_worker;
   if (!worker) {
@@ -46,9 +68,7 @@ function toFirefoxManifest(manifest, imports) {
       gecko: {
         id: FIREFOX_ADDON_ID,
         strict_min_version: FIREFOX_MIN_VERSION,
-        // The extension sends nothing to its developers or to any third
-        // party. Requests go only to the site in the active tab.
-        data_collection_permissions: { required: ['none'] },
+        data_collection_permissions: { required: FIREFOX_DATA_TYPES },
       },
     },
   };
@@ -68,4 +88,4 @@ if (require.main === module) {
   console.log(`Firefox background scripts: ${JSON.stringify(firefox.background.scripts)}`);
 }
 
-module.exports = { toFirefoxManifest, FIREFOX_ADDON_ID, FIREFOX_MIN_VERSION };
+module.exports = { toFirefoxManifest, FIREFOX_ADDON_ID, FIREFOX_MIN_VERSION, FIREFOX_DATA_TYPES };

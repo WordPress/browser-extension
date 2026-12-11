@@ -1938,8 +1938,14 @@ async function main() {
     // data collection declaration needs Firefox 140.
     assert(parseInt(gecko.strict_min_version, 10) >= 140,
       `minimum Firefox version covers the APIs in use (is: ${gecko.strict_min_version})`);
-    assert(JSON.stringify(gecko.data_collection_permissions) === JSON.stringify({ required: ['none'] }),
-      'data collection is declared as none');
+    // The popup loads the user's avatar, site icons, and My Sites favicons from
+    // the hosts that serve them. Those requests can carry an email hash, an
+    // address that names the site, and the host's own cookies, so "none" is
+    // not true. A change to what the popup loads from other hosts means
+    // revisiting this list.
+    assert(JSON.stringify(gecko.data_collection_permissions)
+      === JSON.stringify({ required: ['personallyIdentifyingInfo', 'browsingActivity', 'websiteContent'] }),
+      'data collection declares what the popup image requests can send');
 
     const others = (m) => {
       const copy = { ...m };
