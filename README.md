@@ -20,13 +20,14 @@ A few extras follow naturally from sitting at the browser level instead of insid
   <a href="screenshots/admin-bar-toggle.gif"><img src="screenshots/admin-bar-toggle.gif" alt="The admin bar hidden and restored from the browser toolbar on a live WordPress site, with the page reflowing to the exact view a visitor sees"></a>
 </p>
 <p align="center">
-  <a href="screenshots/block-outlines-safari.png"><img src="screenshots/block-outlines-safari.png" width="49%" align="middle" alt="Highlight Blocks outlining template parts, navigation, and content blocks over a live page, with the popup's Developer Tools section open in Safari"></a>
-  <a href="screenshots/my-sites-safari.png"><img src="screenshots/my-sites-safari.png" width="49%" align="middle" alt="Popup on a logged-out WordPress site in Safari — version detected, log in shortcuts, and the My Sites launcher with three saved sites and their icons"></a>
+  <a href="screenshots/popup-signed-in.png"><img src="screenshots/popup-signed-in.png" width="32%" align="middle" alt="Popup on a signed-in WordPress site in Chrome: the host badge, the Edit and WordPress Admin shortcuts, the admin bar toggle, Random Post, and the New, Developer Tools, and My Sites sections"></a>
+  <a href="screenshots/developer-tools.png"><img src="screenshots/developer-tools.png" width="32%" align="middle" alt="Highlight Blocks outlining blocks over a live page in Chrome, with a breadcrumb for the hovered block and the popup's Developer Tools section open"></a>
+  <a href="screenshots/my-sites.png"><img src="screenshots/my-sites.png" width="32%" align="middle" alt="Popup on a signed-out WordPress site in Chrome: the detected version, the log in shortcuts, and the My Sites launcher with four saved sites and their icons"></a>
 </p>
 
 ## Status
 
-**v1.0 launched.** The extension is available on the [**Chrome Web Store**](https://chromewebstore.google.com/detail/wordpress-browser-extensi/apaakgfongbkeecchhhjocpgjchbdenl) for Chrome and Chromium browsers and on the [**Mac App Store**](https://apps.apple.com/app/id6794460913) for Safari on macOS, published by the WordPress Foundation. Permissions are audited against least-privilege with per-entry rationale in [`SECURITY.md`](SECURITY.md) (the packaged Chrome build drops the redundant `activeTab`, [#61](https://github.com/WordPress/browser-extension/issues/61)), the privacy policy is published, and correctness linting gates CI. Firefox and Edge directories are under consideration next; see [`ROADMAP.md`](ROADMAP.md) for what's locked, what's open, and what's ahead.
+**Version 1.1 is the current release.** The extension is available on the [**Chrome Web Store**](https://chromewebstore.google.com/detail/wordpress-browser-extensi/apaakgfongbkeecchhhjocpgjchbdenl) for Chrome and Chromium browsers and on the [**Mac App Store**](https://apps.apple.com/app/id6794460913) for Safari on macOS, published by the WordPress Foundation. Permissions are audited against least-privilege with per-entry rationale in [`SECURITY.md`](SECURITY.md) (the packaged Chrome build drops the redundant `activeTab`, [#61](https://github.com/WordPress/browser-extension/issues/61)), the privacy policy is published, and correctness linting gates CI. Firefox and Edge directories are under consideration next; see [`ROADMAP.md`](ROADMAP.md) for what's locked, what's open, and what's ahead.
 
 ## Privacy
 
@@ -67,7 +68,7 @@ To build from source instead (Xcode), see [`SAFARI.md`](SAFARI.md).
 - **Site icon in the popup header** — When a site has a WordPress Site Icon configured (Customize → Site Identity), it appears next to the hostname in the popup header for fast visual identification.
 - **Edit this page** — Jump straight to the editor for posts, pages, categories, tags, authors, and custom post types — including hyphenated CPT slugs like `case-study`. On block themes, template-backed pages such as the blog index and archives open in the site editor. Keyboard shortcut: `Alt+Shift+E` (`Option+Shift+E` on Mac), customizable at `chrome://extensions/shortcuts`.
 - **View / Preview from the editor** — On wp-admin edit screens, see the published page or preview a draft (with nonce) in one click. Works for all post types.
-- **Random Post** — On sites running WordPress 7.2 or later, open a randomly selected post in one click, a way to wander a site's archive. Shown only on installs that redirect `?random=1`, checked with a single `HEAD` request and cached per install for a week, so it stays hidden on older versions and on sites that turned the feature off. Always the last action in its list, and it can be turned off on the options page.
+- **Random Post** — On sites that support the WordPress 7.2 random redirect, open a randomly selected post in one click. It can be turned off on the options page.
 - **+ New content menu** — Mirrors the admin bar's "+ New" dropdown with the post types your role can create.
 - **Identify the host** — Detects WP Engine, WordPress VIP, Pantheon, Kinsta, Flywheel, Cloudways, WordPress.com, Pressable, and local dev environments. Cached per origin for 90 days.
 - **Toggle the admin bar** — Hide or show the front-end admin bar per site, without flash. Honors your profile setting and surfaces a clear hint when WP itself has the bar disabled.
@@ -92,27 +93,27 @@ Current options:
 The popup UI is React + [`@wordpress/ui`](https://www.npmjs.com/package/@wordpress/ui), bundled with [`@wordpress/scripts`](https://www.npmjs.com/package/@wordpress/scripts). The background service worker, content scripts, `lib/*.js`, and the options page (`options/*`) are plain JavaScript — no build step there.
 
 ```
-npm install
+npm ci
 npm run build     # production bundle → dist/
 npm start         # watch mode
 ```
 
-Run smoke tests for `lib/` with `cd test && npm install && npm test`.
+Run the test suite with `cd test && npm ci && npm test`.
 
-UI strings live in `_locales/` and resolve through Chrome's i18n APIs (`__MSG_*__` fields in the manifest, `chrome.i18n.getMessage` in code). English is the only catalog today; translations can be added under `_locales/<locale>/`.
+UI strings live in `_locales/` and resolve through Chrome's i18n APIs (`__MSG_*__` fields in the manifest, `chrome.i18n.getMessage` in code). English is the source catalog. Bulgarian, Japanese, and Brazilian Portuguese translations ship today, and more can be added under `_locales/<locale>/`.
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full contributor flow, conventions, and the permissions-discussion policy.
 
 ## Roadmap
 
-See [`ROADMAP.md`](ROADMAP.md) — a **working draft, not a fixed plan**, open to community input. Current v1.0 target: official Chrome Web Store and Safari / Mac App Store releases under the WordPress publisher account, with API and permissions surface frozen. Firefox Add-ons and Edge Add-ons are tracked post-1.0.
+See [`ROADMAP.md`](ROADMAP.md), a **working draft, not a fixed plan**, open to community input. The v1.0 goal is met: official Chrome Web Store and Mac App Store releases under the WordPress publisher account, with the API and permissions surface frozen. Firefox Add-ons and Edge Add-ons are tracked post-1.0.
 
 ## Contributing
 
 Bug reports, design feedback, and PRs all welcome. This project follows the [WordPress Code of Conduct](https://make.wordpress.org/handbook/community-code-of-conduct/).
 
 - **Engineering work**: GitHub Issues + PRs. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
-- **UX / design feedback / "should we…?" questions**: [GitHub Discussions](https://github.com/WordPress/browser-extension/discussions).
+- **UX / design feedback / "should we…?" questions**: also [GitHub Issues](https://github.com/WordPress/browser-extension/issues), with the feature request template.
 - **Security issues**: see [`SECURITY.md`](SECURITY.md). Don't open a public issue.
 
 ## Maintainers
