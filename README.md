@@ -57,7 +57,7 @@ Store installs are fully signed and update automatically.
 
 1. Download the latest `…-safari.zip` from [Releases](https://github.com/WordPress/browser-extension/releases) and unzip
 2. Drag **WordPress Browser Extension.app** to Applications
-3. First launch: right-click the app, choose **Open**, and confirm the Gatekeeper prompt (the build is ad-hoc signed, not Developer-ID signed)
+3. First launch: open the app and dismiss the Gatekeeper warning, then choose **Open Anyway** under **System Settings → Privacy & Security** and confirm (the build is ad-hoc signed, not Developer-ID signed)
 4. Quit the app, then enable the extension in **Safari → Settings → Extensions**
 
 To build from source instead (Xcode), see [`SAFARI.md`](SAFARI.md).
