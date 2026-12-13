@@ -44,6 +44,18 @@
     "message": "本機能を有効にすると、新しい WordPress サイトでは管理バーは非表示の状態から開始されます。ポップアップ内のサイトごとの設定は、引き続き優先されます。",
     "description": "Hint text describing the hide-admin-bar toggle behavior"
   },
+  "options_popup_section": {
+    "message": "ポップアップ",
+    "description": "Section heading for options that change which actions the toolbar popup shows"
+  },
+  "options_random_post_label": {
+    "message": "「ランダムな投稿」を表示する",
+    "description": "Toggle label for the option that shows or hides the Random Post action in the popup. On by default."
+  },
+  "options_random_post_hint": {
+    "message": "ランダムな投稿へのリダイレクトに対応しているサイト (WordPress 7.2 以降) では、ポップアップに「ランダムな投稿」を追加します。この設定をオフにすると、サイトがこの機能に対応しているかどうかの確認も行いません。デフォルトではオンになっています。",
+    "description": "Hint text describing the Random Post option"
+  },
   "options_experimental_section": {
     "message": "実験的",
     "description": "Section heading for experimental features"
@@ -150,6 +162,10 @@
   "log_in_return": {
     "message": "ログインし、ページに戻る",
     "description": "Button label to log in and return to the current page"
+  },
+  "random_post": {
+    "message": "ランダムな投稿",
+    "description": "Button label to open a randomly selected post on the WordPress site (WordPress 7.2+ random content redirect)"
   },
   "show_admin_bar": {
     "message": "管理バーを表示する",
