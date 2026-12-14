@@ -18,7 +18,7 @@ For **security issues**, see [`SECURITY.md`](SECURITY.md). Do not open a public 
 
 ## Design feedback / open questions
 
-For UX questions, "should we…?" discussions, demo recordings, or feature ideas without a concrete acceptance criterion, use [GitHub Discussions](https://github.com/WordPress/browser-extension/discussions).
+For UX questions, "should we…?" discussions, demo recordings, or feature ideas, open a [GitHub Issue](https://github.com/WordPress/browser-extension/issues) with the feature request template. An idea can be filed before it has a concrete acceptance criterion.
 
 ## Code contributions
 
@@ -66,7 +66,7 @@ popup's destructive actions. Test before opening a PR.
 1. Fork the repo, create a feature branch off `main`.
 2. Keep PRs small and focused (one concern per PR).
 3. Run the test suite locally and check the popup loads in Chrome with `npm run build` + a Load Unpacked.
-4. Open the PR against `main`. Reference any related Discussion or Issue.
+4. Open the PR against `main`. Reference any related Issue.
 
 By submitting a contribution you license it under MIT. We don't require a CLA.
 

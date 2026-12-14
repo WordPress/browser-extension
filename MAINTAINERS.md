@@ -21,11 +21,11 @@ The full picture lives in the [contributor graph](https://github.com/WordPress/b
 
 The maintainers — Jake Goldman, the project's lead and originator, and Fabian Kägy, its most significant architectural contributor — both work at **[Fueled](https://fueled.com/)** (formerly **[10up](https://10up.com/)**), a digital agency with a substantial WordPress practice. The extension was incubated independently and is hosted under the WordPress GitHub organization — community-branded, not Fueled-product-branded — so anyone in the WordPress community can contribute on equal footing.
 
-Decisions are made on the merits in public threads (Issues, Discussions, PR review). No private channel takes precedence over public discussion.
+Decisions are made on the merits in public threads (Issues and PR review). No private channel takes precedence over public discussion.
 
 ## How to reach us
 
-- **Public, project-scoped**: GitHub Issues and Discussions on this repo.
+- **Public, project-scoped**: GitHub Issues on this repo.
 - **Security disclosure**: see [`SECURITY.md`](SECURITY.md).
 
 ## Project governance for non-maintainer decisions
