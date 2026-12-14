@@ -29,7 +29,7 @@ The extension's "Clear all extension data" control on its options page deletes a
 
 ## What the extension transmits
 
-Nothing to us. The extension includes no analytics, telemetry, or error reporting. The extension requests site information from the WordPress site you are viewing. It can also check the hosting provider and Random Post support automatically.
+Nothing to us. The extension includes no analytics, telemetry, or error reporting. The extension requests site information from the WordPress site you are viewing. It can also check the hosting provider and Random Post support automatically. When Highlight Blocks is on and you are signed in, the extension can automatically ask the site for the content of the post or page you are viewing. It uses that content to label blocks.
 
 The popup can load your avatar and the site's icon from their image hosts. When a site uses Gravatar, the avatar URL contains a hash of your email address. A CDN-hosted icon URL can identify the site. Opening My Sites can request an icon for each saved site, even while you are viewing another page. Depending on the browser and its settings, these requests can include cookies for the destination, including a saved site's WordPress login cookie.
 
