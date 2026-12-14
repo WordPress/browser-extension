@@ -26,6 +26,7 @@ We aim to acknowledge reports within five business days. After triage we coordin
 
 - The shipping Chrome extension: `manifest.json`, `background.js`, `content.js`, `lib/*`, `popup/*`, `src/popup/*`, `dist/*`, `options/*`, and `_locales/*`
 - The Safari companion app under `safari/`
+- The Firefox package, built from the same runtime files with the manifest that `scripts/firefox-manifest.js` generates
 - Build and dependency configuration that produces the distributed bundles: `scripts/*`, `webpack.config.js`, `package.json`, and `package-lock.json`
 
 **Out of scope:**
@@ -53,7 +54,7 @@ Two uses. Sign-in detection: WordPress marks a logged-in session with an HttpOnl
 
 ### `activeTab`
 
-Redundant next to the broad host permissions (Chrome's restricted "on click" site-access mode re-grants host permissions itself and does not depend on `activeTab`), so the packaged Chrome build strips it at packaging time and ships without it as of 0.11.0 ([#61](https://github.com/WordPress/browser-extension/issues/61)). The repository manifest keeps the entry because the Safari build mirrors it and Safari's permission model has a history of surprising behavior under permission narrowing; removing it there is a post-1.0 item on the [roadmap](ROADMAP.md). This is the single divergence between the shipped Chrome manifest and the repository manifest.
+Redundant next to the broad host permissions (Chrome's restricted "on click" site-access mode re-grants host permissions itself and does not depend on `activeTab`), so the packaged Chrome build strips it at packaging time and ships without it as of 0.11.0 ([#61](https://github.com/WordPress/browser-extension/issues/61)). The repository manifest keeps the entry because the Safari build mirrors it and Safari's permission model has a history of surprising behavior under permission narrowing; removing it there is a post-1.0 item on the [roadmap](ROADMAP.md). This is the single divergence between the shipped Chrome manifest and the repository manifest. The Firefox package keeps the repository manifest's permissions. Its generated manifest adds only Firefox keys: a background script list, the add-on ID, a minimum Firefox version, and Mozilla's data collection declaration (`personallyIdentifyingInfo`, `browsingActivity`, `websiteContent`), which covers the popup's image requests described under host permissions.
 
 ### Host permissions: `http://*/*`, `https://*/*`
 

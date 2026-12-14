@@ -9,7 +9,7 @@ labels: bug
 
 **Operating system:**
 
-**Extension version:** <!-- from chrome://extensions or Safari → Settings → Extensions -->
+**Extension version:** <!-- from chrome://extensions, Safari → Settings → Extensions, or about:addons in Firefox -->
 
 **URL where it happened** (or a representative public WordPress site that reproduces):
 
@@ -25,4 +25,5 @@ labels: bug
 
 **Console errors / screenshots:**
 <!-- For Chrome: right-click the popup → Inspect → Console. For Safari: enable
-     the Develop menu, then Develop → Web Extension Background Pages. -->
+     the Develop menu, then Develop → Web Extension Background Pages. For
+     Firefox: about:debugging → This Firefox → Inspect. -->
