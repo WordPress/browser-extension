@@ -33,7 +33,7 @@ Decisions are made on the merits in public threads (Issues and PR review). No pr
 For decisions that affect the project's posture but not its day-to-day code:
 
 - **API and permissions surface promises**. The set of `permissions`, `host_permissions`, content-script injection rules, and stored data are discussed publicly and locked at v1.0. New permission requests after 1.0 require a deprecation/migration plan.
-- **Browser-store submissions**. Chrome Web Store and Safari / Mac App Store listings under a WordPress publisher account are the v1.0 goal; Firefox Add-ons (AMO) and Edge Add-ons follow post-1.0. The publisher-account question requires WordPress Foundation alignment.
+- **Browser-store submissions**. Chrome Web Store and Safari / Mac App Store listings under a WordPress publisher account were the v1.0 goal. The Firefox Add-ons (AMO) listing followed after 1.0, also under the WordPress Foundation. Edge Add-ons remains post-1.0. The publisher-account question requires WordPress Foundation alignment.
 - **Trademark / branding / display-name changes**. Anything touching the "WordPress" word mark, the public extension display name, or Safari/Mac bundle identifiers requires WordPress Foundation alignment.
 - **Renames or repository moves**. Documented in an Issue and announced before any move.
 

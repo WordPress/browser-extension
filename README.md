@@ -1,6 +1,6 @@
 # WordPress Browser Extension
 
-> A browser extension that detects WordPress sites and puts admin shortcuts, hosting info, and developer tools in your toolbar. Chrome is the primary target; Safari is supported via a companion Xcode project.
+> A browser extension that detects WordPress sites and puts admin shortcuts, hosting info, and developer tools in your toolbar. Chrome is the primary target; Safari is supported via a companion Xcode project, and Firefox desktop via a separate package.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
@@ -27,7 +27,7 @@ A few extras follow naturally from sitting at the browser level instead of insid
 
 ## Status
 
-**Version 1.1 is the current release.** The extension is available on the [**Chrome Web Store**](https://chromewebstore.google.com/detail/wordpress-browser-extensi/apaakgfongbkeecchhhjocpgjchbdenl) for Chrome and Chromium browsers and on the [**Mac App Store**](https://apps.apple.com/app/id6794460913) for Safari on macOS, published by the WordPress Foundation. Permissions are audited against least-privilege with per-entry rationale in [`SECURITY.md`](SECURITY.md) (the packaged Chrome build drops the redundant `activeTab`, [#61](https://github.com/WordPress/browser-extension/issues/61)), the privacy policy is published, and correctness linting gates CI. Firefox and Edge directories are under consideration next; see [`ROADMAP.md`](ROADMAP.md) for what's locked, what's open, and what's ahead.
+**Version 1.1 is the current release.** The extension is available on the [**Chrome Web Store**](https://chromewebstore.google.com/detail/wordpress-browser-extensi/apaakgfongbkeecchhhjocpgjchbdenl) for Chrome and Chromium browsers, on the [**Mac App Store**](https://apps.apple.com/app/id6794460913) for Safari on macOS, and on [**Firefox Add-ons**](https://addons.mozilla.org/firefox/addon/wordpress-browser-extension/) for Firefox desktop, published by the WordPress Foundation. Permissions are audited against least-privilege with per-entry rationale in [`SECURITY.md`](SECURITY.md) (the packaged Chrome build drops the redundant `activeTab`, [#61](https://github.com/WordPress/browser-extension/issues/61)), the privacy policy is published, and correctness linting gates CI. The Edge directory is under consideration next; see [`ROADMAP.md`](ROADMAP.md) for what's locked, what's open, and what's ahead.
 
 ## Privacy
 
@@ -41,6 +41,7 @@ The popup can load the signed-in user's avatar and the site's icon from their im
 
 - **Chrome / Chromium**: install from the [Chrome Web Store](https://chromewebstore.google.com/detail/wordpress-browser-extensi/apaakgfongbkeecchhhjocpgjchbdenl)
 - **Safari (macOS)**: install from the [Mac App Store](https://apps.apple.com/app/id6794460913), launch the app once, then enable the extension in **Safari → Settings → Extensions**
+- **Firefox (desktop)**: install from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/wordpress-browser-extension/)
 
 Store installs are fully signed and update automatically.
 
@@ -60,13 +61,13 @@ Store installs are fully signed and update automatically.
 3. First launch: open the app and dismiss the Gatekeeper warning, then choose **Open Anyway** under **System Settings → Privacy & Security** and confirm (the build is ad-hoc signed, not Developer-ID signed)
 4. Quit the app, then enable the extension in **Safari → Settings → Extensions**
 
-To build from source instead (Xcode), see [`SAFARI.md`](SAFARI.md).
+To build from source instead (Xcode), see [`SAFARI.md`](SAFARI.md). For a Firefox test build, see the Firefox steps in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Features
 
 - **Detect WordPress** — Identifies WP sites automatically via REST API links, generator tags, asset paths, and body classes. The toolbar icon has three states: a WordPress-blue disc with a white W and a small green corner dot when you're logged in to a WP site, the same blue disc without the dot when you're logged out, and a muted slate disc for non-WordPress pages. The full-bleed background keeps the icon legible against any browser chrome, Safari included.
 - **Site icon in the popup header** — When a site has a WordPress Site Icon configured (Customize → Site Identity), it appears next to the hostname in the popup header for fast visual identification.
-- **Edit this page** — Jump straight to the editor for posts, pages, categories, tags, authors, and custom post types — including hyphenated CPT slugs like `case-study`. On block themes, template-backed pages such as the blog index and archives open in the site editor. Keyboard shortcut: `Alt+Shift+E` (`Option+Shift+E` on Mac), customizable at `chrome://extensions/shortcuts`.
+- **Edit this page** — Jump straight to the editor for posts, pages, categories, tags, authors, and custom post types — including hyphenated CPT slugs like `case-study`. On block themes, template-backed pages such as the blog index and archives open in the site editor. Keyboard shortcut: `Alt+Shift+E` (`Option+Shift+E` on Mac), customizable at `chrome://extensions/shortcuts` (Firefox: `about:addons` → gear menu → **Manage Extension Shortcuts**).
 - **View / Preview from the editor** — On wp-admin edit screens, see the published page or preview a draft (with nonce) in one click. Works for all post types.
 - **Random Post** — On sites that support the WordPress 7.2 random redirect, open a randomly selected post in one click. It can be turned off on the options page.
 - **+ New content menu** — Mirrors the admin bar's "+ New" dropdown with the post types your role can create.
@@ -79,7 +80,7 @@ To build from source instead (Xcode), see [`SAFARI.md`](SAFARI.md).
 
 ## Options page
 
-Browser-wide defaults live on a separate options page, surfaced through the browser's extension management UI (Chrome: `chrome://extensions` → Details → Extension options. Safari: Settings → Extensions → preferences pane). No entry point from the popup — these settings are intentionally out of the way.
+Browser-wide defaults live on a separate options page, surfaced through the browser's extension management UI (Chrome: `chrome://extensions` → Details → Extension options. Safari: Settings → Extensions → preferences pane. Firefox: `about:addons` → the extension's menu → **Preferences**, or **Options** on Windows). No entry point from the popup — these settings are intentionally out of the way.
 
 Current options:
 
@@ -106,7 +107,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full contributor flow, conventi
 
 ## Roadmap
 
-See [`ROADMAP.md`](ROADMAP.md), a **working draft, not a fixed plan**, open to community input. The v1.0 goal is met: official Chrome Web Store and Mac App Store releases under the WordPress publisher account, with the API and permissions surface frozen. Firefox Add-ons and Edge Add-ons are tracked post-1.0.
+See [`ROADMAP.md`](ROADMAP.md), a **working draft, not a fixed plan**, open to community input. The v1.0 goal is met: official Chrome Web Store and Mac App Store releases under the WordPress publisher account, with the API and permissions surface frozen. A Firefox Add-ons listing followed after 1.0, and Edge Add-ons is tracked next.
 
 ## Contributing
 
